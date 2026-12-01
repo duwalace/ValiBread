@@ -9,6 +9,8 @@ export interface Alerta {
   id_lote: number;
 }
 
+const diaBrasilia = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" });
+
 export function useExpiryAlerts() {
   const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [showPopup, setShowPopup] = useState(false);
@@ -23,7 +25,7 @@ export function useExpiryAlerts() {
           return;
         }
 
-        const hoje = new Date().toISOString().split('T')[0];
+        const hoje = diaBrasilia.format(new Date());
         const lastCheckDate = localStorage.getItem('lastExpiryCheckDate');
 
         // Se ainda não checou hoje, chama o endpoint de check-diario
@@ -40,7 +42,12 @@ export function useExpiryAlerts() {
         const dataAlertas = response.data || [];
         
         // Filtra para pegar apenas os de hoje, caso no banco venham todos
-        const alertasDeHoje = dataAlertas.filter((a: Alerta) => a.data_hora.startsWith(hoje));
+        const alertasDeHoje = dataAlertas.filter((a: Alerta) => {
+          if (!a.data_hora) return false;
+          const comFuso = /(Z|[+-]\d{2}:?\d{2})$/i.test(a.data_hora);
+          const data = new Date(comFuso ? a.data_hora : a.data_hora + "Z");
+          return Number.isFinite(data.getTime()) && diaBrasilia.format(data) === hoje;
+        });
         setAlertas(alertasDeHoje);
 
         // Checa se deve mostrar o popup na sessão atual

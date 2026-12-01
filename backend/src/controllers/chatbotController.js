@@ -1,40 +1,40 @@
 import supabase from '../config/supabase.js';
 
+const documentosDoUsuario = (idUsuario, colunas) => supabase.from('chatbot_export')
+  .select(colunas).eq('id_usuario', idUsuario);
+
 export const listarExports = async (req, res) => {
+  const { data, error } = await documentosDoUsuario(req.usuario.id_usuario, 'id_export,nome_arquivo,data_geracao')
+    .order('data_geracao', { ascending: false }).order('id_export', { ascending: false });
+  if (error) {
+    console.error('[Documentos] Falha na listagem:', error.code);
+    return res.status(503).json({ erro: 'Não foi possível listar os documentos.' });
+  }
+  return res.json(data);
+};
+
+export const baixarExport = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!/^[1-9][0-9]*$/.test(req.params.id) || !Number.isSafeInteger(id)) {
+    return res.status(400).json({ erro: 'Identificador de documento inválido.' });
+  }
+
+  const indisponivel = () => res.status(404).json({ erro: 'Documento indisponível.' });
   try {
-    const { data, error } = await supabase
-      .from('chatbot_export')
-      .select(`
-        id_export,
-        nome_arquivo,
-        url_arquivo,
-        data_geracao,
-        id_usuario,
-        usuario (
-          nome,
-          email
-        )
-      `)
-      .order('data_geracao', { ascending: false });
+    const { data: arquivo, error: erroRegistro } = await documentosDoUsuario(req.usuario.id_usuario, 'nome_arquivo')
+      .eq('id_export', id).maybeSingle();
+    if (erroRegistro) throw erroRegistro;
+    const nome = arquivo?.nome_arquivo;
+    if (typeof nome !== 'string' || !/^[A-Za-z0-9_-]+\.(?:xlsx|pdf)$/.test(nome)) return indisponivel();
 
-    if (error) {
-      console.error('Erro ao buscar exports:', error);
-      return res.status(500).json({ erro: 'Erro ao listar exports do chatbot.' });
-    }
+    const { data, error } = await supabase.storage.from('chatbot_exports').download(nome);
+    if (String(error?.statusCode ?? error?.status) === '404') return indisponivel();
+    if (error) throw error;
 
-    // Remapear para facilitar o uso no frontend
-    const result = data.map(item => ({
-      id_export: item.id_export,
-      nome_arquivo: item.nome_arquivo,
-      url_arquivo: item.url_arquivo,
-      data_geracao: item.data_geracao,
-      usuario_nome: item.usuario?.nome || 'Desconhecido',
-      usuario_email: item.usuario?.email || 'Desconhecido',
-    }));
-
-    return res.status(200).json(result);
+    return res.set('Cache-Control', 'private, no-store').attachment(nome)
+      .send(Buffer.from(await data.arrayBuffer()));
   } catch (error) {
-    console.error('Erro na listagem de exports:', error);
-    return res.status(500).json({ erro: 'Erro interno no servidor.' });
+    console.error('[Documentos] Falha no download:', error.code ?? error.statusCode ?? 'indisponível');
+    return res.status(503).json({ erro: 'Não foi possível baixar o documento.' });
   }
 };

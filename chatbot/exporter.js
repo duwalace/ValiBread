@@ -5,11 +5,8 @@
  */
 
 import ExcelJS from 'exceljs';
-import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import supabase from '../backend/src/config/supabase.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
+import { randomUUID } from 'node:crypto';
+import supabase from './db.js';
 
 /**
  * Gera arquivo .xlsx com os dados fornecidos, salva no Supabase Storage e registra na base.
@@ -18,11 +15,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  * @param {string}   nomeArquivo - Nome do arquivo sem extensão
  * @param {string}   titulo     - Título exibido na aba da planilha
  * @param {number}   id_usuario - ID do usuário logado
- * @returns {string} URL pública do arquivo gerado
+ * @returns {Promise<{id_export: number, nome_arquivo: string}>} Referência para download autenticado
  */
 export const gerarPlanilha = async (dados, nomeArquivo, titulo = 'Relatório', id_usuario) => {
   if (!dados || dados.length === 0) {
     throw new Error('Nenhum dado disponível para exportar.');
+  }
+  if (!Number.isSafeInteger(id_usuario) || id_usuario <= 0) {
+    throw new Error('A exportação exige uma sessão válida.');
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -61,7 +61,6 @@ export const gerarPlanilha = async (dados, nomeArquivo, titulo = 'Relatório', i
   const headerRow = sheet.getRow(1);
   headerRow.height = 24;
   headerRow.eachCell((cell) => {
-    Object.assign(cell, headerStyle);
     cell.font = headerStyle.font;
     cell.fill = headerStyle.fill;
     cell.alignment = headerStyle.alignment;
@@ -101,45 +100,35 @@ export const gerarPlanilha = async (dados, nomeArquivo, titulo = 'Relatório', i
   // ── Salva arquivo na memória (Buffer) ────────────────────────────────────
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
   const nomeSeguro = nomeArquivo.replace(/[^a-z0-9_\-]/gi, '_');
-  const fileName = `${nomeSeguro}_${timestamp}.xlsx`;
+  const fileName = `${nomeSeguro}_${timestamp}_${randomUUID()}.xlsx`;
 
   const buffer = await workbook.xlsx.writeBuffer();
 
   // ── Upload para Supabase Storage ─────────────────────────────────────────
-  const { data: uploadData, error: uploadError } = await supabase.storage
-    .from('chatbot_exports')
-    .upload(fileName, buffer, {
-      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      upsert: true
-    });
+  const bucket = supabase.storage.from('chatbot_exports');
+  const { error: uploadError } = await bucket.upload(fileName, buffer, {
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    cacheControl: '0',
+  });
 
   if (uploadError) {
     console.error('Erro ao fazer upload da planilha para o Supabase:', uploadError);
     throw new Error('Falha ao salvar a planilha no storage.');
   }
 
-  // ── Obter URL Pública ───────────────────────────────────────────────────
-  const { data: urlData } = supabase.storage
-    .from('chatbot_exports')
-    .getPublicUrl(fileName);
-    
-  const publicUrl = urlData.publicUrl;
-
-  // ── Registrar na Tabela chatbot_export ──────────────────────────────────
-  if (id_usuario) {
-    const { error: dbError } = await supabase.from('chatbot_export').insert([{
-      id_usuario: id_usuario,
-      nome_arquivo: fileName,
-      url_arquivo: publicUrl
-    }]);
-
-    if (dbError) {
-      console.error('Erro ao registrar export no banco:', dbError);
-      // Não joga erro para o usuário se apenas o log falhar, mas loga no servidor.
-    }
+  const { data, error } = await supabase.from('chatbot_export').insert({
+    id_usuario,
+    nome_arquivo: fileName,
+    url_arquivo: `storage://chatbot_exports/${fileName}`,
+  }).select('id_export,nome_arquivo').single();
+  if (error) {
+    // Uma falha de conexão pode ocorrer após a gravação do registro.
+    if (error.code) await bucket.remove([fileName]);
+    console.error('[Chatbot] Falha ao registrar a exportação:', error.code ?? 'sem conexão');
+    throw new Error('Falha ao registrar a planilha para download.');
   }
 
-  return publicUrl;
+  return data;
 };
 
 /**

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { isAxiosError } from "axios";
 import {
   Table,
   TableBody,
@@ -8,7 +9,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Loader2, RefreshCw, Filter, X, Search, ArrowRightLeft, TrendingUp, TrendingDown, History } from "lucide-react";
+import { Plus, Trash2, Loader2, RefreshCw, Filter, X, Search, Package, TrendingUp, TrendingDown, History, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { RoleBasedRender } from "@/components/RoleBasedRender";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,8 @@ import {
   deletePacote,
   updatePacoteStatus,
   fetchMovimentacoes,
+  fetchLocais,
+  transferirPacote,
   type Movimentacao,
   type TipoMovimentacao,
   type Pacote,
@@ -30,11 +33,14 @@ import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -49,15 +55,32 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 // Mapeamento de status do banco → rótulo legível + cor
 const STATUS_CONFIG: Record<PacoteStatus, { label: string; color: string }> = {
-  EM_ESTOQUE:  { label: "Em Estoque",  color: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 border-emerald-500/20" },
-  SEPARADO:    { label: "Separado",    color: "bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 border-amber-500/20" },
-  EXPEDIDO:    { label: "Expedido",    color: "bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 border-blue-500/20" },
+  EM_ESTOQUE:  { label: "Em Estoque",  color: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" },
+  SEPARADO:    { label: "Separado",    color: "bg-amber-500/10 text-amber-700 dark:text-amber-200 border-amber-500/30" },
+  EXPEDIDO:    { label: "Expedido",    color: "bg-sky-500/10 text-sky-700 dark:text-sky-200 border-sky-500/30" },
 };
 
 const ALL_STATUSES = Object.entries(STATUS_CONFIG) as [PacoteStatus, { label: string; color: string }][];
+
+const obterSituacaoValidade = (data?: string) => {
+  if (!data) return { texto: "—", classe: "text-muted-foreground", detalhe: "" };
+  const [ano, mes, dia] = data.slice(0, 10).split("-").map(Number);
+  const validade = new Date(ano, mes - 1, dia);
+  const hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  const dias = Math.round((validade.getTime() - hoje.getTime()) / 86400000);
+  if (dias < 0) return { texto: `Vencido há ${Math.abs(dias)} ${Math.abs(dias) === 1 ? "dia" : "dias"}`, classe: "text-rose-700 dark:text-rose-300 bg-rose-500/10 border-rose-500/25", detalhe: "Validade expirada" };
+  if (dias === 0) return { texto: "Vence hoje", classe: "text-orange-800 dark:text-orange-200 bg-orange-500/15 border-orange-500/35", detalhe: "Vencimento hoje" };
+  if (dias <= 7) return { texto: `Vence em ${dias} ${dias === 1 ? "dia" : "dias"}`, classe: "text-amber-800 dark:text-amber-200 bg-amber-500/10 border-amber-500/25", detalhe: "Vencimento próximo" };
+  return { texto: `Em ${dias} dias`, classe: "text-muted-foreground", detalhe: "Dentro da validade" };
+};
 
 export function InventoryPage() {
   const { role } = useAuth();
@@ -65,6 +88,17 @@ export function InventoryPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [novoLote, setNovoLote] = useState({ codigo_lote: "", id_produto: "", data_fabricacao: "", data_validade: "" });
   const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState("10");
+  const [validadeAscendente, setValidadeAscendente] = useState(true);
+  const [pacoteParaExcluir, setPacoteParaExcluir] = useState<number | null>(null);
+  const [statusPendente, setStatusPendente] = useState<{ id: number; status: PacoteStatus } | null>(null);
+  const [justificativa, setJustificativa] = useState("");
+  const retornandoAoEstoque = statusPendente?.status === "EM_ESTOQUE";
+  const motivoValido = [...justificativa.trim()].length >= 8 && [...justificativa.trim()].length <= 500;
+  const [pacoteParaTransferir, setPacoteParaTransferir] = useState<Pacote | null>(null);
+  const [localDestino, setLocalDestino] = useState("");
+  const podeGerenciar = role === "Admin" || role === "Gerente";
+  const podeExcluir = role === "Admin";
   // Mapa de status local para feedback otimista imediato por linha
   const [localStatus, setLocalStatus] = useState<Record<number, PacoteStatus>>({});
 
@@ -86,6 +120,7 @@ export function InventoryPage() {
     setFilterProduto("ALL");
     setFilterStatus("ALL");
     setFilterValidade("ALL");
+    setCurrentPage(1);
   };
 
   // Fonte de dados: /api/pacote (pacote → lote → produto), com refetch automático na montagem
@@ -101,6 +136,36 @@ export function InventoryPage() {
     queryFn: fetchProdutos,
   });
 
+  const locais = useQuery({
+    queryKey: ["locais", "ativos"],
+    queryFn: () => fetchLocais(),
+    enabled: podeGerenciar && pacoteParaTransferir !== null,
+  });
+  const destinos = (locais.data ?? []).filter(
+    (local) => local.id_local !== pacoteParaTransferir?.local_armazenamento?.id_local,
+  );
+
+  const fecharTransferencia = () => {
+    setPacoteParaTransferir(null);
+    setLocalDestino("");
+  };
+
+  const transferencia = useMutation({
+    mutationFn: transferirPacote,
+    onSuccess: async () => {
+      fecharTransferencia();
+      toast.success("Local do pacote atualizado.");
+      await Promise.all(
+        [["pacotes"], ["dashboard"], ["movimentacoes"], ["locais", "historico"]]
+          .map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+    onError: (erro) => {
+      const mensagem = isAxiosError<{ erro?: string }>(erro) ? erro.response?.data?.erro : undefined;
+      toast.error(mensagem || "Não foi possível transferir o pacote.");
+    },
+  });
+
   // Estados para filtros do histórico de movimentações
   const [histTipo, setHistTipo] = useState<string>("ALL");
   const [histDataInicio, setHistDataInicio] = useState("");
@@ -114,6 +179,7 @@ export function InventoryPage() {
       data_fim: histDataFim || undefined,
     }),
     staleTime: 0,
+    enabled: role === "Admin" || role === "Gerente",
   });
 
   // Mutação: atualiza pacote.status via PATCH /api/pacote/:id/status
@@ -123,7 +189,7 @@ export function InventoryPage() {
       // Atualiza o cache de pacotes cirurgicamente sem re-fetch
       queryClient.setQueryData(['pacotes'], (old: Pacote[] | undefined) =>
         old
-          ? old.map((p) => (p.id_pacote === updatedPacote.id_pacote ? updatedPacote : p))
+          ? old.map((p) => (p.id_pacote === updatedPacote.id_pacote ? { ...p, ...updatedPacote } : p))
           : old
       );
       // Limpa o override local — o cache já tem o valor correto do servidor
@@ -177,16 +243,37 @@ export function InventoryPage() {
     onError: (err: any) => toast.error(err.response?.data?.erro || "Erro ao criar novo lote"),
   });
 
-  const handleStatusChange = (pacoteId: number, newStatus: PacoteStatus) => {
+  const handleStatusChange = (pacoteId: number, newStatus: PacoteStatus, motivo?: string, aoConcluir?: () => void) => {
     // Feedback otimista imediato — interface responde antes da rede
     setLocalStatus((prev) => ({ ...prev, [pacoteId]: newStatus }));
-    updateStatusMutation.mutate({ id: pacoteId, status: newStatus });
+    updateStatusMutation.mutate({ id: pacoteId, status: newStatus, justificativa: motivo }, { onSuccess: aoConcluir });
   };
 
-  const handleDelete = (id: number) => {
-    if (confirm("Tem certeza que deseja excluir este pacote?")) {
-      deleteMutation.mutate(id);
+  const handleDelete = (id: number) => setPacoteParaExcluir(id);
+
+  const confirmarExclusao = () => {
+    if (pacoteParaExcluir === null) return;
+    deleteMutation.mutate(pacoteParaExcluir, {
+      onSettled: () => setPacoteParaExcluir(null),
+    });
+  };
+
+  const solicitarAlteracaoStatus = (pacoteId: number, novoStatus: PacoteStatus) => {
+    if (novoStatus === "EXPEDIDO" || novoStatus === "EM_ESTOQUE") {
+      setJustificativa("");
+      setStatusPendente({ id: pacoteId, status: novoStatus });
+      return;
     }
+    handleStatusChange(pacoteId, novoStatus);
+  };
+
+  const confirmarAlteracaoStatus = () => {
+    if (!statusPendente || updateStatusMutation.isPending || (retornandoAoEstoque && !motivoValido)) return;
+    const motivo = retornandoAoEstoque ? justificativa.trim() : undefined;
+    handleStatusChange(statusPendente.id, statusPendente.status, motivo, () => {
+      setStatusPendente(null);
+      if (motivo) void queryClient.invalidateQueries({ queryKey: ["auditoria", "eventos"] });
+    });
   };
 
   const handleCreate = (e: React.FormEvent) => {
@@ -215,7 +302,9 @@ export function InventoryPage() {
         const matchLote = item.lote?.codigo_lote?.toLowerCase().includes(query);
         const matchProduto = item.lote?.produto?.nome?.toLowerCase().includes(query);
         
-        if (!matchId && !matchLote && !matchProduto) {
+        const matchLocal = [item.local_armazenamento?.codigo, item.local_armazenamento?.localizacao, item.setor]
+          .some((valor) => valor?.toLowerCase().includes(query));
+        if (!matchId && !matchLote && !matchProduto && !matchLocal) {
           return false;
         }
       }
@@ -249,48 +338,65 @@ export function InventoryPage() {
     });
   }, [pacotes, searchId, filterProduto, filterStatus, filterValidade, localStatus]);
 
+  // Ordenação FEFO aplicada sobre todos os pacotes filtrados, antes da paginação.
+  const pacotesOrdenados = React.useMemo(() => {
+    return [...filteredPacotes].sort((a, b) => {
+      const validadeA = a.lote?.data_validade || null;
+      const validadeB = b.lote?.data_validade || null;
+      if (!validadeA && !validadeB) return b.id_pacote - a.id_pacote;
+      if (!validadeA) return 1;
+      if (!validadeB) return -1;
+      const comparacao = validadeA.localeCompare(validadeB);
+      return (validadeAscendente ? comparacao : -comparacao) || b.id_pacote - a.id_pacote;
+    });
+  }, [filteredPacotes, validadeAscendente]);
+
   // --- Paginação ---
-  const ITEMS_PER_PAGE = 10;
-  const totalItems = filteredPacotes.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / ITEMS_PER_PAGE));
+  const totalItems = pacotesOrdenados.length;
+  const pageSize = Number(itemsPerPage);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
-  const startIndex = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
-  const paginatedItems = filteredPacotes.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+  const paginatedItems = pacotesOrdenados.slice(startIndex, startIndex + pageSize);
 
   return (
     <div className="space-y-6">
       {/* Header fixo acima das abas */}
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Gestão de Estoque</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">{role === "Operador" ? "Consulta de Estoque" : "Gestão de Estoque"}</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Gerencie os pacotes do inventário e acompanhe o histórico de movimentações.
+          {role === "Operador"
+            ? "Consulte os pacotes, seus locais e status. Confirme o recebimento na tela de Cadastro RFID."
+            : "Gerencie os pacotes do inventário e acompanhe o histórico de movimentações."}
         </p>
       </div>
 
       <Tabs defaultValue="estoque" className="w-full">
-        <TabsList className="mb-4">
+        <TabsList className="mb-5">
           <TabsTrigger value="estoque" className="gap-2">
-            <ArrowRightLeft className="w-4 h-4" />
+            <Package className="w-4 h-4" />
             Estoque
           </TabsTrigger>
-          <TabsTrigger value="historico" className="gap-2">
-            <History className="w-4 h-4" />
-            Histórico
-          </TabsTrigger>
+          {(role === "Admin" || role === "Gerente") && (
+            <TabsTrigger value="historico" className="gap-2">
+              <History className="w-4 h-4" />
+              Histórico
+            </TabsTrigger>
+          )}
         </TabsList>
 
-        <TabsContent value="estoque">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <TabsContent value="estoque" className="mt-0">
+        <div className="mb-4 grid w-full gap-3 lg:flex lg:flex-wrap lg:items-start lg:justify-between">
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           
           {/* Busca por ID do Pacote */}
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="relative w-full max-w-full sm:w-[280px]">
+            <Search className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Buscar ID, Lote ou Produto..."
-              className="w-full sm:w-[280px] pl-8 h-9"
+              placeholder="Buscar ID, lote, local ou produto..."
+              className="h-10 w-full pl-8"
               value={searchId}
               onChange={(e) => {
                 setSearchId(e.target.value);
@@ -302,7 +408,7 @@ export function InventoryPage() {
           {/* Dropdown de Filtros Avançados */}
           <Popover open={isFilterOpen} onOpenChange={setIsFilterOpen}>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 gap-2 relative">
+              <Button variant="outline" size="sm" className="relative h-10 gap-2">
                 <Filter className="w-4 h-4" />
                 Filtros
                 {activeFiltersCount > 0 && (
@@ -312,7 +418,7 @@ export function InventoryPage() {
                 )}
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-80 p-4 bg-card border-border shadow-xl" align="end">
+            <PopoverContent className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain border-border bg-card p-4 shadow-xl" align="start" collisionPadding={12}>
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="font-medium text-sm">Filtros de Estoque</h4>
@@ -377,17 +483,20 @@ export function InventoryPage() {
               variant="ghost"
               size="sm"
               onClick={clearFilters}
-              className="h-9 gap-2 text-muted-foreground hover:text-foreground px-2"
+              className="h-10 gap-2 px-2 text-muted-foreground hover:text-foreground"
               title="Limpar todos os filtros"
             >
               <X className="w-4 h-4" />
             </Button>
           )}
 
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 lg:ml-auto lg:justify-end">
           <Button
             variant="outline"
             size="sm"
-            className="gap-2 h-9"
+            className="h-10 gap-2"
             onClick={() => refetch()}
             disabled={isLoading}
           >
@@ -395,17 +504,18 @@ export function InventoryPage() {
             Atualizar
           </Button>
 
-          <RoleBasedRender allowedRoles={["Admin"]}>
+          <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
-                <Button className="gap-2">
+                <Button className="h-10 gap-2">
                   <Plus className="w-4 h-4" />
-                  Novo Lote
+                  Novo lote de produto
                 </Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-[425px] bg-card border-border">
                 <DialogHeader>
-                  <DialogTitle>Criar Novo Lote</DialogTitle>
+                  <DialogTitle>Criar lote de produto</DialogTitle>
+                  <DialogDescription>Use este cadastro para o agrupamento por produto e validade.</DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleCreate} className="space-y-4 pt-4">
                   <div className="space-y-2">
@@ -472,16 +582,32 @@ export function InventoryPage() {
         </div>
       </div>
 
-      <div className="border border-border rounded-lg bg-card overflow-hidden">
+      <div className="w-full overflow-hidden rounded-lg border border-border bg-card">
         <Table>
           <TableHeader className="bg-secondary/50">
             <TableRow className="hover:bg-transparent border-border">
-              <TableHead className="font-medium">Código do Lote</TableHead>
+              <TableHead className="font-medium">Lote do produto</TableHead>
+              <TableHead className="font-medium">Local de armazenamento</TableHead>
               <TableHead className="font-medium">Produto</TableHead>
+              <TableHead className="font-medium">Quantidade</TableHead>
               <TableHead className="font-medium">ID Pacote</TableHead>
-              <TableHead className="font-medium">Data Validade</TableHead>
+              <TableHead className="font-medium" aria-sort={validadeAscendente ? "ascending" : "descending"}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-3 h-8 gap-1.5 px-3 font-medium text-muted-foreground hover:text-foreground"
+                  onClick={() => { setValidadeAscendente((atual) => !atual); setCurrentPage(1); }}
+                  title={validadeAscendente ? "Ordenado: vencimento mais próximo primeiro" : "Ordenado: vencimento mais distante primeiro"}
+                >
+                  Data de validade
+                  {validadeAscendente
+                    ? <ArrowUp className="h-3.5 w-3.5" />
+                    : <ArrowDown className="h-3.5 w-3.5" />}
+                </Button>
+              </TableHead>
               <TableHead className="font-medium w-[180px]">Status</TableHead>
-              {role === "Admin" && (
+              {(role === "Admin" || role === "Gerente") && (
                 <TableHead className="font-medium text-right">Ações</TableHead>
               )}
             </TableRow>
@@ -489,13 +615,13 @@ export function InventoryPage() {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center">
+                <TableCell colSpan={podeGerenciar ? 8 : 7} className="h-24 text-center">
                   <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary" />
                 </TableCell>
               </TableRow>
             ) : !filteredPacotes || filteredPacotes.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={podeGerenciar ? 8 : 7} className="h-24 text-center text-muted-foreground">
                   {(searchId || activeFiltersCount > 0) 
                     ? "Nenhum pacote encontrado com os filtros fornecidos." 
                     : "Nenhum pacote encontrado no sistema."}
@@ -509,29 +635,45 @@ export function InventoryPage() {
                 const lote = item.lote;
 
                 return (
-                  <TableRow key={item.id_pacote} className="border-border hover:bg-secondary/30 transition-colors">
-                    <TableCell className="font-mono text-xs text-muted-foreground">
+                  <TableRow key={item.id_pacote} className="h-[52px] border-border hover:bg-secondary/30 transition-colors">
+                    <TableCell className="py-2 font-mono text-xs font-semibold text-foreground">
                       {lote?.codigo_lote ?? "—"}
                     </TableCell>
-                    <TableCell className="font-medium">
+                    <TableCell className="py-2 text-sm">
+                      {item.local_armazenamento
+                        ? `${item.local_armazenamento.codigo} — ${item.local_armazenamento.localizacao}`
+                        : item.setor || "—"}
+                    </TableCell>
+                    <TableCell className="py-2 text-sm font-medium">
                       {lote?.produto?.nome ?? "Desconhecido"}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className="py-2 text-sm tabular-nums">{item.quantidade ?? "—"}</TableCell>
+                    <TableCell className="py-2 text-sm font-medium text-foreground/80 tabular-nums">
                       #{item.id_pacote}
                     </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {lote?.data_validade
-                        ? new Date(lote.data_validade + "T00:00:00").toLocaleDateString("pt-BR")
-                        : <span className="italic text-muted-foreground/50">Não definida</span>}
+                    <TableCell className="py-2">
+                      {lote?.data_validade ? (() => {
+                        const situacao = obterSituacaoValidade(lote.data_validade);
+                        return (
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span className="text-xs font-medium text-foreground">
+                              {new Date(lote.data_validade + "T00:00:00").toLocaleDateString("pt-BR")}
+                            </span>
+                            <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${situacao.classe}`} title={situacao.detalhe}>
+                              {situacao.texto}
+                            </span>
+                          </div>
+                        );
+                      })() : <span className="text-sm text-muted-foreground">—</span>}
                     </TableCell>
                     <TableCell>
-                      {role === "Admin" ? (
+                      {(role === "Admin" || role === "Gerente") ? (
                         <Select
                           value={currentStatus}
-                          onValueChange={(val) => handleStatusChange(item.id_pacote, val as PacoteStatus)}
+                          onValueChange={(val) => solicitarAlteracaoStatus(item.id_pacote, val as PacoteStatus)}
                           disabled={updateStatusMutation.isPending && localStatus[item.id_pacote] !== undefined}
                         >
-                          <SelectTrigger className={`h-8 border text-xs font-medium w-[150px] ${statusConfig?.color ?? "bg-muted text-muted-foreground border-border"}`}>
+                          <SelectTrigger className={`h-7 w-[136px] border text-xs font-semibold shadow-none focus:ring-1 focus:ring-primary ${statusConfig?.color ?? "bg-muted text-muted-foreground border-border"}`} title="Alterar status do pacote">
                             <SelectValue placeholder="Selecione..." />
                           </SelectTrigger>
                           <SelectContent>
@@ -552,18 +694,33 @@ export function InventoryPage() {
                       )}
                     </TableCell>
 
-                    {role === "Admin" && (
+                    {(role === "Admin" || role === "Gerente") && (
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <Button
+                          {currentStatus !== "EXPEDIDO" && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setPacoteParaTransferir(item)}
+                              disabled={transferencia.isPending}
+                              title="Alterar local de armazenamento"
+                              aria-label={`Alterar local do pacote ${item.id_pacote}`}
+                            >
+                              <ArrowRightLeft className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {podeExcluir && <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => handleDelete(item.id_pacote)}
                             disabled={deleteMutation.isPending}
-                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-destructive/40"
+                            title="Excluir pacote"
+                            aria-label={`Excluir pacote ${item.id_pacote}`}
                           >
                             <Trash2 className="w-4 h-4" />
-                          </Button>
+                          </Button>}
                         </div>
                       </TableCell>
                     )}
@@ -577,19 +734,34 @@ export function InventoryPage() {
         {/* Rodapé da Tabela: Paginação */}
         {totalItems > 0 && (
           <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-3 border-t border-border bg-secondary/10 gap-4">
-            <div className="text-xs text-muted-foreground">
-              Mostrando{" "}
-              <span className="font-medium text-foreground">{startIndex + 1}</span> a{" "}
-              <span className="font-medium text-foreground">
-                {Math.min(startIndex + ITEMS_PER_PAGE, totalItems)}
-              </span>{" "}
-              de <span className="font-medium text-foreground">{totalItems}</span> pacotes
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="text-xs text-muted-foreground">
+                Mostrando{" "}
+                <span className="font-medium text-foreground">{startIndex + 1}</span> a{" "}
+                <span className="font-medium text-foreground">
+                  {Math.min(startIndex + pageSize, totalItems)}
+                </span>{" "}
+                de <span className="font-medium text-foreground">{totalItems}</span> pacotes
+              </div>
+              <div className="flex items-center gap-2">
+                <label htmlFor="estoque-page-size" className="text-xs text-muted-foreground whitespace-nowrap">Itens por página</label>
+                <Select value={itemsPerPage} onValueChange={(valor) => { setItemsPerPage(valor); setCurrentPage(1); }}>
+                  <SelectTrigger id="estoque-page-size" className="h-8 w-[76px] text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="25">25</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs border-border/50 bg-background hover:bg-secondary"
+                className="h-8 text-xs border-border/50 bg-background hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={safeCurrentPage === 1}
               >
@@ -601,7 +773,7 @@ export function InventoryPage() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs border-border/50 bg-background hover:bg-secondary"
+                className="h-8 text-xs border-border/50 bg-background hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={safeCurrentPage === totalPages}
               >
@@ -613,7 +785,8 @@ export function InventoryPage() {
       </div>
       </TabsContent>
 
-      {/* ── ABA: HISTÓRICO DE MOVIMENTAÇÕES ───────────────────────────── */}
+      {/* ── ABA: HISTÓRICO DE MOVIMENTAÇÕES — GESTÃO ──────────────────── */}
+      {(role === "Admin" || role === "Gerente") && (
       <TabsContent value="historico">
         <div className="space-y-4">
           {/* Filtros */}
@@ -714,7 +887,91 @@ export function InventoryPage() {
           </div>
         </div>
       </TabsContent>
+      )}
       </Tabs>
+
+      <Dialog open={podeGerenciar && pacoteParaTransferir !== null} onOpenChange={(aberto) => { if (!aberto && !transferencia.isPending) fecharTransferencia(); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Alterar local do pacote #{pacoteParaTransferir?.id_pacote}</DialogTitle>
+            <DialogDescription>
+              Local atual {pacoteParaTransferir?.local_armazenamento?.localizacao ?? pacoteParaTransferir?.setor ?? "a definir"}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="local-pacote-destino">Local de destino</Label>
+            <Select value={localDestino} onValueChange={setLocalDestino} disabled={locais.isPending || locais.isError || !destinos.length || transferencia.isPending}>
+              <SelectTrigger id="local-pacote-destino">
+                <SelectValue placeholder={locais.isPending ? "Carregando locais..." : destinos.length ? "Selecione o destino" : "Nenhum destino disponível"} />
+              </SelectTrigger>
+              <SelectContent>
+                {destinos.map((local) => (
+                  <SelectItem key={local.id_local} value={String(local.id_local)}>{local.codigo} — {local.localizacao}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {locais.isError && <Button type="button" size="sm" variant="outline" onClick={() => void locais.refetch()}>Tentar carregar os locais novamente</Button>}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={fecharTransferencia} disabled={transferencia.isPending}>Cancelar</Button>
+            <Button type="button" disabled={transferencia.isPending || locais.isError || !destinos.some((local) => String(local.id_local) === localDestino)}
+              onClick={() => pacoteParaTransferir && transferencia.mutate({ id: pacoteParaTransferir.id_pacote, idLocal: Number(localDestino) })}>
+              {transferencia.isPending ? "Salvando..." : "Salvar novo local"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={podeExcluir && pacoteParaExcluir !== null} onOpenChange={(aberto) => { if (!aberto && !deleteMutation.isPending) setPacoteParaExcluir(null); }}>
+        <AlertDialogContent className="border-border bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir pacote #{pacoteParaExcluir}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Essa ação remove o pacote do estoque. Para preservar a rastreabilidade, o sistema não permitirá a exclusão se houver movimentações registradas ou uma etiqueta RFID ativa vinculada.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmarExclusao}
+              disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMutation.isPending ? "Excluindo..." : "Confirmar exclusão"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={statusPendente !== null} onOpenChange={(aberto) => { if (!aberto && !updateStatusMutation.isPending) setStatusPendente(null); }}>
+        <AlertDialogContent className="border-border bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{retornandoAoEstoque ? "Confirmar retorno ao estoque" : "Confirmar expedição"} do pacote #{statusPendente?.id}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {retornandoAoEstoque
+                ? "A justificativa será registrada na auditoria junto com a mudança de status."
+                : "O pacote será marcado como expedido e uma movimentação de saída será registrada no histórico. Confirme somente se o pacote realmente saiu do estoque."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {retornandoAoEstoque && (
+            <div className="space-y-2">
+              <Label htmlFor="justificativa-retorno">Justificativa do retorno</Label>
+              <Textarea id="justificativa-retorno" value={justificativa} maxLength={500} disabled={updateStatusMutation.isPending}
+                onChange={e => setJustificativa(e.target.value)} aria-describedby="justificativa-retorno-ajuda" />
+              <p id="justificativa-retorno-ajuda" className="text-xs text-muted-foreground">Informe de 8 a 500 caracteres.</p>
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={updateStatusMutation.isPending}>Voltar</AlertDialogCancel>
+            <AlertDialogAction disabled={updateStatusMutation.isPending || (retornandoAoEstoque && !motivoValido)} onClick={event => {
+              event.preventDefault();
+              confirmarAlteracaoStatus();
+            }}>
+              {updateStatusMutation.isPending ? "Confirmando…" : retornandoAoEstoque ? "Confirmar retorno" : "Confirmar expedição"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

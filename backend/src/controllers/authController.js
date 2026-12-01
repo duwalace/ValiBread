@@ -1,39 +1,42 @@
 import { realizarLogin, cadastrarUsuario } from '../services/authService.js';
 
+const emailValido = email => typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
 export const login = async (req, res) => {
- try {
-  const { email, senha } = req.body;
+  const { email, senha } = req.body ?? {};
+  const endereco = typeof email === 'string' ? email.trim() : '';
+  if (!emailValido(endereco) || typeof senha !== 'string' || !senha || Buffer.byteLength(senha) > 1024) {
+    return res.status(400).json({ erro: 'Informe e-mail e senha válidos.' });
+  }
 
-   // Validação básica de entrada
-   if (!email || !senha) {
-      return res.status(400).json({ erro: 'E-mail e senha são obrigatórios.' });
-   }
-
-  const dadosLogin = await realizarLogin(email, senha);
-    return res.status(200).json(dadosLogin);
-
+  try {
+    return res.json(await realizarLogin(endereco, senha));
   } catch (error) {
-    // Se o Service lançou um erro
-    return res.status(401).json({ erro: error.message });
+    if (error.code === 'CREDENCIAIS_INVALIDAS') {
+      return res.status(401).json({ erro: 'E-mail ou senha incorretos.' });
+    }
+    console.error('[Login] Falha ao validar as credenciais.');
+    return res.status(503).json({ erro: 'Não foi possível entrar agora. Tente novamente.' });
   }
 };
 
 export const registrar = async (req, res) => {
- try {
-  const { nome, email, senha, id_perfil } = req.body;
-  
-  if (!nome || !email || !senha || !id_perfil) {
-   return res.status(400).json({ erro: 'Todos os campos são obrigatórios (nome, email, senha, id_perfil).' });
+  const { nome, email, senha } = req.body ?? {};
+  const nomeLimpo = typeof nome === 'string' ? nome.trim() : '';
+  const endereco = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (nomeLimpo.length < 2 || nomeLimpo.length > 120 || !emailValido(endereco) ||
+      typeof senha !== 'string' || senha.length < 6 || Buffer.byteLength(senha) > 72) {
+    return res.status(400).json({ erro: 'Informe nome, e-mail válido e uma senha de pelo menos 6 caracteres e até 72 bytes.' });
   }
 
-  const novoUsuario = await cadastrarUsuario(nome, email, senha, id_perfil);
-
-  return res.status(201).json({ 
-   mensagem: 'Usuário cadastrado com sucesso!', 
-   usuario: novoUsuario 
-  });
-
+  try {
+    const usuario = await cadastrarUsuario(nomeLimpo, endereco, senha);
+    return res.status(201).json({ mensagem: 'Usuário cadastrado com sucesso!', usuario });
   } catch (error) {
-    return res.status(400).json({ erro: error.message });
+    if (error.code === 'EMAIL_EM_USO') {
+      return res.status(409).json({ erro: 'Não foi possível cadastrar este e-mail. Se já tiver conta, faça login.' });
+    }
+    console.error('[Cadastro] Falha ao criar conta.');
+    return res.status(503).json({ erro: 'Não foi possível realizar o cadastro agora. Tente novamente.' });
   }
 };

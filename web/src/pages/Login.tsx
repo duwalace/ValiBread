@@ -1,15 +1,18 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, LogIn, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { useCadastroPublico } from "@/hooks/useCadastroPublico";
 import axios from "axios";
 
 const Login = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { toast } = useToast();
+  const { data: cadastroPublico } = useCadastroPublico();
 
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -49,15 +52,13 @@ const Login = () => {
         description: `Bem-vindo(a) de volta, ${data.usuario?.nome ?? "usuário"}!`,
       });
       
-      // Verifica se o usuário é Administrador garantindo a tipagem correta (id_perfil 1 numérico)
-      const isAdmin = Number(data.usuario?.id_perfil) === 1;
-      
-      if (isAdmin) {
-        // Usa window.location.href em vez de navigate para forçar o recarregamento do AuthContext com o novo localStorage
-        window.location.href = "/admin";
-      } else {
-        window.location.href = "/";
-      }
+      // Administradores e Gerentes acessam o painel de gestão.
+      // Operadores seguem para a área operacional.
+      const idPerfil = Number(data.usuario?.id_perfil);
+      const podeAcessarGestao = idPerfil === 1 || idPerfil === 2;
+
+      // Recarrega a aplicação para inicializar o AuthContext com a sessão recém-salva.
+      window.location.href = !podeAcessarGestao || location.state?.voltarAoPainel ? "/" : "/admin";
     } catch (error: unknown) {
       const mensagem =
         axios.isAxiosError(error) && error.response?.data?.erro
@@ -216,17 +217,13 @@ const Login = () => {
             </Button>
           </form>
 
-          {/* Link para cadastro */}
-          <p className="text-center text-sm text-muted-foreground mt-6">
-            Não tem uma conta?{" "}
-            <Link
-              to="/cadastro"
-              id="link-cadastro"
-              className="text-primary font-medium hover:underline transition-all"
-            >
-              Criar conta
-            </Link>
-          </p>
+          {cadastroPublico !== undefined && (
+            <p className="mt-6 text-center text-sm text-muted-foreground">
+              {cadastroPublico ? <>Não tem uma conta?{" "}
+                <Link to="/cadastro" id="link-cadastro" className="font-medium text-primary hover:underline">Criar conta</Link>
+              </> : "Precisa de uma conta? Solicite acesso ao Administrador."}
+            </p>
+          )}
         </div>
 
         {/* Rodapé */}

@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/contexts/AuthContext";
+import { CadastroLeitorPanel, chaveFilaLeitor } from "./CadastroLeitorPanel";
+import { DataCadastroRfid } from "./DataCadastroRfid";
 import {
   Select,
   SelectContent,
@@ -14,11 +19,14 @@ import {
 } from "@/components/ui/select";
 import {
   fetchProdutos,
-  fetchLotesPorProduto,
+  fetchLocais,
+  fetchMeusCadastrosRfid,
   cadastrarEtiquetaRfid,
+  consultarEpcAvulso,
+  fetchLeitoresVinculadosRfid,
   type RfidScan,
   type Produto,
-  type Lote,
+  type StatusLeitorRfid,
 } from "@/lib/adminService";
 import {
   Wifi,
@@ -30,7 +38,6 @@ import {
   PackagePlus,
   Loader2,
   Tag,
-  CalendarClock,
   RefreshCw,
   History,
 } from "lucide-react";
@@ -59,63 +66,103 @@ const getBadgeValidade = (dias: number | null) => {
   return { label: `${dias}d restantes`, cls: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30" };
 };
 
-interface HistoricoItem {
-  id: string;
-  epc: string;
-  produto: string;
-  lote: string;
-  data_validade?: string;
-  ts: string;
-}
-
 // ── Componente principal ─────────────────────────────────────────
 
 export function CadastroEtiquetaPage() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const [modo, setModo] = useState("leitor");
+  const leituraAvulsa = modo === "avulsa";
+  const [ultimoLeitor, setUltimoLeitor] = useState<number | null>(null);
+  const [epcManual, setEpcManual] = useState("");
+
+  // Estado real do leitor físico: atualizado pelo heartbeat da ESP32.
+  const {
+    data: leitoresVinculados = [],
+    isError: erroStatusLeitor,
+    isPending: carregandoLeitores,
+  } = useQuery<StatusLeitorRfid[]>({
+    queryKey: ["status-leitor-rfid", user?.id],
+    queryFn: fetchLeitoresVinculadosRfid,
+    enabled: leituraAvulsa && !!user,
+    refetchInterval: 5000,
+    retry: 1,
+  });
+  const statusLeitor = leitoresVinculados.find((leitor) => leitor.id_leitor === ultimoLeitor)
+    ?? leitoresVinculados[0];
 
   // Estado da conexão WebSocket
-  const [socketStatus, setSocketStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
+  const [socketStatus, setSocketStatus] = useState<"connecting" | "connected" | "reconnecting" | "disconnected">("connecting");
   const socketRef = useRef<Socket | null>(null);
 
   // Leitura atual recebida via WebSocket
   const [leituraAtual, setLeituraAtual] = useState<RfidScan | null>(null);
+  const leituraAtualRef = useRef<RfidScan | null>(null);
+  const cadastroEmAndamentoRef = useRef(false);
+  const atualizarLeituraAtual = useCallback((leitura: RfidScan | null) => {
+    leituraAtualRef.current = leitura;
+    setLeituraAtual(leitura);
+  }, []);
   const [scanPulse, setScanPulse] = useState(false);
+  const [simulacaoAtiva, setSimulacaoAtiva] = useState(false);
 
   // Formulário
   const [produtoId, setProdutoId] = useState<string>("");
-  const [loteId, setLoteId] = useState<string>("");
+  const [localId, setLocalId] = useState("");
+  const [quantidade, setQuantidade] = useState("");
+  const [validade, setValidade] = useState("");
 
-  // Histórico da sessão
-  const [historico, setHistorico] = useState<HistoricoItem[]>([]);
+  const {
+    data: historico = [],
+    isPending: carregandoHistorico,
+    isError: erroHistorico,
+    refetch: recarregarHistorico,
+  } = useQuery({
+    queryKey: ["locais", "historico", "meus-cadastros", user?.id],
+    queryFn: fetchMeusCadastrosRfid,
+    enabled: !!user,
+    retry: 1,
+  });
 
   // ── Produtos
-  const { data: produtos = [] } = useQuery<Produto[]>({
+  const {
+    data: produtos = [],
+    isLoading: isLoadingProdutos,
+    isError: erroProdutos,
+    refetch: recarregarProdutos,
+  } = useQuery<Produto[]>({
     queryKey: ["produtos"],
     queryFn: fetchProdutos,
+    enabled: leituraAvulsa,
+    retry: 1,
   });
 
-  // ── Lotes do produto selecionado (FEFO: mais próximo do vencimento primeiro)
-  const { data: lotes = [], isLoading: isLoadingLotes } = useQuery<Lote[]>({
-    queryKey: ["lotes-produto", produtoId],
-    queryFn: () => fetchLotesPorProduto(Number(produtoId)),
-    enabled: !!produtoId,
+  const {
+    data: locais = [],
+    isLoading: isLoadingLocais,
+    isError: erroLocais,
+    refetch: recarregarLocais,
+  } = useQuery({
+    queryKey: ["locais", "ativos"],
+    queryFn: () => fetchLocais(),
+    retry: 1,
   });
 
-  // Reset lote ao trocar produto
-  useEffect(() => {
-    setLoteId("");
-  }, [produtoId]);
+  const resetarFormulario = useCallback(() => {
+    setProdutoId("");
+    setLocalId("");
+    setQuantidade("");
+    setValidade("");
+  }, []);
 
-  // ── Lote selecionado (para exibir informações)
-  const loteSelecionado = lotes.find((l) => String(l.id_lote) === loteId);
-  const diasRestantes = calcularDiasRestantes(loteSelecionado?.data_validade);
-  const badgeValidade = getBadgeValidade(diasRestantes);
-
-  // ── WebSocket — conecta ao backend (porta 3000)
+  // Mantém a captura avulsa ativa enquanto o operador revisa a fila do leitor de mão.
   useEffect(() => {
+    if (!user?.id) return;
+    atualizarLeituraAtual(null);
+    setUltimoLeitor(null);
     const BACKEND_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3000";
     const socket = io(BACKEND_URL, {
-      transports: ["websocket", "polling"],
+      auth: (entregar) => entregar({ token: localStorage.getItem("token") }),
       reconnectionAttempts: 10,
       reconnectionDelay: 2000,
     });
@@ -125,21 +172,62 @@ export function CadastroEtiquetaPage() {
 
     socket.on("connect", () => {
       setSocketStatus("connected");
-      console.log("[CadastroRFID] Socket conectado:", socket.id);
     });
 
     socket.on("disconnect", () => {
-      setSocketStatus("disconnected");
+      setSocketStatus("reconnecting");
     });
 
     socket.on("connect_error", () => {
+      setSocketStatus("reconnecting");
+    });
+
+    socket.io.on("reconnect_attempt", () => {
+      setSocketStatus("reconnecting");
+    });
+
+    socket.io.on("reconnect", () => {
+      setSocketStatus("connected");
+    });
+
+    socket.io.on("reconnect_failed", () => {
       setSocketStatus("disconnected");
+    });
+
+    socket.on("rfid:fila-atualizada", () => {
+      void queryClient.invalidateQueries({ queryKey: chaveFilaLeitor(user.id) });
     });
 
     // Evento principal: novo EPC lido pelo ESP32
     socket.on("rfid:scan", (payload: RfidScan) => {
-      console.log("[CadastroRFID] rfid:scan recebido:", payload);
-      setLeituraAtual(payload);
+      const epc = typeof payload?.epc === "string"
+        ? payload.epc.trim().replace(/\s+/g, "").toUpperCase()
+        : "";
+      const idLeitor = Number(payload?.id_leitor);
+
+      // Valida o contrato recebido antes de atualizar a tela.
+      if (!/^(?:[0-9A-F]{2}){4,32}$/.test(epc) || !Number.isInteger(idLeitor) || idLeitor <= 0) {
+        toast.error("O servidor enviou uma leitura RFID inválida. Verifique a comunicação do leitor.");
+        return;
+      }
+
+      const leituraValidada: RfidScan = { ...payload, epc, id_leitor: idLeitor };
+      setUltimoLeitor(idLeitor);
+
+      // Ignora repetições da mesma etiqueta e protege uma leitura ainda não confirmada.
+      const leituraPendente = leituraAtualRef.current;
+      if (leituraPendente) {
+        if (leituraPendente.epc !== leituraValidada.epc) {
+          toast.warning(`A etiqueta ${leituraPendente.epc} ainda está aguardando confirmação. Finalize ou limpe essa leitura antes de receber outra.`);
+        }
+        return;
+      }
+      if (cadastroEmAndamentoRef.current) {
+        toast.warning("Aguarde a conclusão do cadastro antes de realizar outra leitura.");
+        return;
+      }
+      setSimulacaoAtiva(false);
+      atualizarLeituraAtual(leituraValidada);
       // Efeito de pulso na UI
       setScanPulse(true);
       setTimeout(() => setScanPulse(false), 800);
@@ -147,86 +235,202 @@ export function CadastroEtiquetaPage() {
 
     return () => {
       socket.disconnect();
+      socketRef.current = null;
     };
+  }, [atualizarLeituraAtual, queryClient, user?.id]);
+
+  const handleReconectar = useCallback(() => {
+    const socket = socketRef.current;
+    if (!socket) return;
+    setSocketStatus("connecting");
+    socket.connect();
   }, []);
+
+  const consultarManual = useMutation({
+    mutationFn: consultarEpcAvulso,
+    onSuccess: (etiqueta) => {
+      // Uma leitura física recebida durante a consulta tem prioridade.
+      if (leituraAtualRef.current || cadastroEmAndamentoRef.current) return;
+      resetarFormulario();
+      setEpcManual("");
+      setSimulacaoAtiva(false);
+      atualizarLeituraAtual({
+        ...etiqueta, id_leitura: 0, id_leitor: null, rssi: null, data_hora: new Date().toISOString(),
+      });
+    },
+    onError: (erro: unknown) => {
+      const resposta = erro as { response?: { data?: { erro?: string } } };
+      toast.error(resposta.response?.data?.erro ?? "Não foi possível consultar o código da etiqueta.");
+    },
+  });
 
   // ── Mutação de cadastro
   const mutation = useMutation({
     mutationFn: cadastrarEtiquetaRfid,
     onSuccess: (resultado) => {
-      // Adiciona ao histórico da sessão
-      const produto = produtos.find((p) => String(p.id_produto) === produtoId);
-      const item: HistoricoItem = {
-        id: String(resultado.pacote.id_pacote),
-        epc: leituraAtual!.epc,
-        produto: produto?.nome ?? "—",
-        lote: loteSelecionado?.codigo_lote ?? "—",
-        data_validade: loteSelecionado?.data_validade,
-        ts: new Date().toLocaleTimeString("pt-BR"),
-      };
-      setHistorico((prev) => [item, ...prev].slice(0, 20));
-
       // Reseta formulário
-      setLeituraAtual(null);
-      setProdutoId("");
-      setLoteId("");
+      atualizarLeituraAtual(null);
+      cadastroEmAndamentoRef.current = false;
+      setSimulacaoAtiva(false);
+      resetarFormulario();
 
       // Invalida caches relacionados para atualizar o Dashboard
       queryClient.invalidateQueries({ queryKey: ["pacotes"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["movimentacoes"] });
+      queryClient.invalidateQueries({ queryKey: ["locais", "historico"] });
 
       toast.success(`✅ Tag ${resultado.etiqueta.epc} cadastrada! Pacote #${resultado.pacote.id_pacote} criado.`);
     },
-    onError: (err: any) => {
-      const msg = err?.response?.data?.erro || err?.message || "Erro ao cadastrar etiqueta";
+    onError: (err: unknown) => {
+      const erro = err as { response?: { data?: { erro?: string } }; message?: string };
+      const msg = erro.response?.data?.erro || erro.message || "Erro ao cadastrar etiqueta";
       toast.error(msg);
+    },
+    onSettled: () => {
+      cadastroEmAndamentoRef.current = false;
     },
   });
 
-  const handleConfirmar = useCallback(() => {
-    if (!leituraAtual || !loteId) return;
-    mutation.mutate({ epc: leituraAtual.epc, id_lote: Number(loteId) });
-  }, [leituraAtual, loteId, mutation]);
+  const handleSimularLeitura = useCallback(() => {
+    if (cadastroEmAndamentoRef.current || leituraAtualRef.current) return;
+    const agora = new Date().toISOString();
+    resetarFormulario();
+    setSimulacaoAtiva(true);
+    atualizarLeituraAtual({
+      epc: "TESTE000000000001",
+      id_leitura: 0,
+      data_hora: agora,
+      id_leitor: 0,
+      rssi: null,
+      ja_cadastrado: false,
+      pacote: null,
+    });
+    setScanPulse(true);
+    window.setTimeout(() => setScanPulse(false), 800);
+    toast.info("Leitura simulada apenas na tela. Nenhum dado foi enviado ao banco.");
+  }, [atualizarLeituraAtual, resetarFormulario]);
 
+  const quantidadeNumerica = Number(quantidade);
+  const prazo = produtos.find((produto) => String(produto.id_produto) === produtoId)?.prazo_validade_dias;
+  const quantidadeValida = Number.isInteger(quantidadeNumerica)
+    && quantidadeNumerica >= 1 && quantidadeNumerica <= 2147483647;
+  const validadeValida = /^\d{4}-\d{2}-\d{2}$/.test(validade) && !validade.startsWith("0000-");
   const podeConfirmar =
-    !!leituraAtual && !leituraAtual.ja_cadastrado && !!loteId && !mutation.isPending;
+    !!leituraAtual && !simulacaoAtiva && !leituraAtual.ja_cadastrado && !mutation.isPending
+    && produtos.some((produto) => String(produto.id_produto) === produtoId)
+    && locais.some((local) => String(local.id_local) === localId)
+    && quantidadeValida && validadeValida;
+
+  const handleConfirmar = () => {
+    if (!leituraAtual || !podeConfirmar || cadastroEmAndamentoRef.current) return;
+    cadastroEmAndamentoRef.current = true;
+    mutation.mutate({
+      epc: leituraAtual.epc,
+      id_produto: Number(produtoId),
+      id_local: Number(localId),
+      quantidade: quantidadeNumerica,
+      ...(prazo ? { data_fabricacao: validade } : { data_validade: validade }),
+    });
+  };
 
   // ── Render ───────────────────────────────────────────────────────
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-          <ScanLine className="w-6 h-6 text-primary" />
-          Cadastro de Etiquetas RFID
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          Aproxime a tag ao leitor. Selecione produto e lote para confirmar o cadastro.
-        </p>
+      {/* Cabeçalho da operação */}
+      <div className="flex flex-col gap-2 border-b border-border pb-5">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+          <ScanLine className="h-4 w-4" />
+          Operação de estoque
+        </div>
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+            Cadastro de Etiquetas RFID
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            Revise os dados do leitor de mão ou capture uma etiqueta na leitura avulsa para registrar a entrada.
+          </p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
 
-        {/* ── Col 1-2: Painel de scan + formulário ── */}
-        <div className="lg:col-span-2 space-y-4">
-
-          {/* Status da conexão WebSocket */}
-          <div className="flex items-center gap-2">
-            {socketStatus === "connected" ? (
-              <><Wifi className="w-4 h-4 text-emerald-500" /><span className="text-xs text-emerald-500 font-medium">Conectado ao servidor — aguardando leitura</span></>
-            ) : socketStatus === "connecting" ? (
-              <><Loader2 className="w-4 h-4 text-amber-500 animate-spin" /><span className="text-xs text-amber-500 font-medium">Conectando ao servidor...</span></>
-            ) : (
-              <><WifiOff className="w-4 h-4 text-destructive" /><span className="text-xs text-destructive font-medium">Desconectado — verifique o backend</span></>
+        <Tabs value={modo} onValueChange={setModo} className="min-w-0 space-y-4">
+          <TabsList aria-label="Origem do cadastro RFID">
+            <TabsTrigger value="leitor">Leitor de mão</TabsTrigger>
+            <TabsTrigger value="avulsa">
+              Leitura avulsa
+              {(leituraAtual?.id_leitor ?? 0) > 0 && <Badge className="ml-2">Etiqueta recebida</Badge>}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="leitor" className="space-y-3">
+            {erroLocais && (
+              <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
+                <span>Não foi possível carregar os locais de armazenamento.</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => void recarregarLocais()}>Tentar novamente</Button>
+              </div>
             )}
+            {user && <CadastroLeitorPanel key={user.id} locais={locais} idUsuario={user.id} />}
+          </TabsContent>
+          <TabsContent value="avulsa" className="space-y-4">
+
+          {/* Status da conexão WebSocket e simulador local de desenvolvimento */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+            <div className="flex min-w-0 flex-col items-start gap-2" role="status" aria-live="polite" aria-atomic="true">
+              <div className="flex items-center gap-2">
+                {socketStatus === "connected" ? (
+                  <><Wifi className="w-4 h-4 text-emerald-500" /><span className="text-sm text-emerald-500 font-medium">Servidor conectado</span></>
+                ) : socketStatus === "connecting" ? (
+                  <><Loader2 className="w-4 h-4 text-amber-500 animate-spin" /><span className="text-sm text-amber-500 font-medium">Conectando ao servidor...</span></>
+                ) : socketStatus === "reconnecting" ? (
+                  <><Loader2 className="w-4 h-4 text-amber-500 animate-spin" /><span className="text-sm text-amber-500 font-medium">Conexão com o servidor perdida — tentando reconectar...</span></>
+                ) : (
+                  <><WifiOff className="w-4 h-4 text-destructive" /><span className="text-sm text-destructive font-medium">Sem conexão com o servidor</span></>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {statusLeitor?.online ? (
+                  <><Wifi className="h-4 w-4 text-emerald-500" /><span className="text-sm font-medium text-emerald-500">Leitor {statusLeitor.codigo_equipamento} online</span></>
+                ) : erroStatusLeitor ? (
+                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Monitoramento do leitor indisponível</span></>
+                ) : statusLeitor ? (
+                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Leitor {statusLeitor.codigo_equipamento} sem sinal recente</span></>
+                ) : carregandoLeitores ? (
+                  <><Loader2 className="h-4 w-4 animate-spin text-amber-500" /><span className="text-sm font-medium text-amber-500">Verificando leitor RFID...</span></>
+                ) : (
+                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Nenhum leitor vinculado à sua conta</span></>
+                )}
+                {statusLeitor?.ultimo_sinal_em && (
+                  <span className="text-xs text-muted-foreground">
+                    Última comunicação: {new Date(statusLeitor.ultimo_sinal_em).toLocaleString("pt-BR")}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {socketStatus === "disconnected" && (
+                <Button type="button" variant="outline" size="sm" onClick={handleReconectar}>
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                  Tentar novamente
+                </Button>
+              )}
+              {import.meta.env.DEV && (
+                <Button type="button" variant="outline" size="sm" onClick={handleSimularLeitura} disabled={!!leituraAtual || mutation.isPending}>
+                  <ScanLine className="w-4 h-4 mr-2" />
+                  Simular leitura (teste)
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Painel de leitura */}
           <div
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
             className={`
-              relative border rounded-xl p-6 transition-all duration-300 bg-card
+              relative rounded-xl border bg-card p-5 transition-all duration-300 sm:p-6
               ${scanPulse ? "border-primary ring-2 ring-primary/30 shadow-lg shadow-primary/10" : "border-border"}
               ${leituraAtual && !leituraAtual.ja_cadastrado ? "border-primary/50" : ""}
               ${leituraAtual?.ja_cadastrado ? "border-amber-500/50" : ""}
@@ -234,16 +438,32 @@ export function CadastroEtiquetaPage() {
           >
             {/* Indicador animado de "aguardando" */}
             {!leituraAtual && (
-              <div className="flex flex-col items-center justify-center py-10 gap-4">
+              <div className="flex min-h-[220px] flex-col items-center justify-center gap-4 py-8">
                 <div className="relative">
-                  <div className="w-20 h-20 rounded-full border-2 border-primary/20 flex items-center justify-center">
-                    <ScanLine className="w-9 h-9 text-primary/40" />
+                  <div className="flex h-16 w-16 items-center justify-center rounded-full border border-primary/25 bg-primary/5">
+                    <ScanLine className="h-7 w-7 text-primary/60" />
                   </div>
-                  <span className="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" />
+                  <span className="absolute inset-0 rounded-full border border-primary/20 animate-ping" />
                 </div>
-                <p className="text-sm text-muted-foreground text-center">
-                  Aproxime a tag RFID ao leitor para iniciar o cadastro
-                </p>
+                <div className="space-y-1 text-center">
+                  <p className="text-sm font-medium text-foreground">Aguardando etiqueta</p>
+                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                    No ESP32 atualizado, selecione Leitura e aproxime a etiqueta. O código aparece aqui após a captura.
+                  </p>
+                </div>
+                <form className="w-full max-w-sm space-y-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (epcManual.trim() && !consultarManual.isPending) consultarManual.mutate(epcManual.trim());
+                }}>
+                  <Label htmlFor="epc-avulso">Ou informe o EPC ou UID</Label>
+                  <div className="flex gap-2">
+                    <Input id="epc-avulso" value={epcManual} onChange={(event) => setEpcManual(event.target.value)}
+                      maxLength={95} autoComplete="off" placeholder="Ex. 04A1F00B" required />
+                    <Button type="submit" variant="outline" disabled={!epcManual.trim() || consultarManual.isPending}>
+                      {consultarManual.isPending ? "Consultando..." : "Consultar"}
+                    </Button>
+                  </div>
+                </form>
               </div>
             )}
 
@@ -251,12 +471,12 @@ export function CadastroEtiquetaPage() {
             {leituraAtual && (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <Tag className="w-4 h-4 text-primary" />
                       <span className="text-xs text-muted-foreground uppercase tracking-widest">EPC Lido</span>
                     </div>
-                    <p className="font-mono text-xl font-bold text-foreground tracking-wider">
+                    <p className="break-all font-mono text-xl font-bold tracking-wider text-foreground">
                       {leituraAtual.epc}
                     </p>
                   </div>
@@ -276,7 +496,7 @@ export function CadastroEtiquetaPage() {
                 <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
                   <span><Clock className="w-3 h-3 inline mr-1" />{new Date(leituraAtual.data_hora).toLocaleString("pt-BR")}</span>
                   {leituraAtual.rssi !== null && <span>RSSI: {leituraAtual.rssi} dBm</span>}
-                  <span>Leitor #{leituraAtual.id_leitor}</span>
+                  <span>{leituraAtual.id_leitor === null ? "Código informado manualmente" : `Leitor #${leituraAtual.id_leitor}`}</span>
                 </div>
 
                 {/* Aviso se já cadastrada */}
@@ -294,7 +514,8 @@ export function CadastroEtiquetaPage() {
                   variant="ghost"
                   size="sm"
                   className="text-muted-foreground h-7 px-2 text-xs"
-                  onClick={() => { setLeituraAtual(null); setProdutoId(""); setLoteId(""); }}
+                  disabled={mutation.isPending}
+                  onClick={() => { atualizarLeituraAtual(null); setSimulacaoAtiva(false); resetarFormulario(); }}
                 >
                   <RefreshCw className="w-3 h-3 mr-1" />
                   Aguardar nova leitura
@@ -305,84 +526,83 @@ export function CadastroEtiquetaPage() {
 
           {/* Formulário de associação — visível apenas com tag nova */}
           {leituraAtual && !leituraAtual.ja_cadastrado && (
-            <div className="border border-border rounded-xl bg-card p-6 space-y-5">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <PackagePlus className="w-4 h-4 text-primary" />
-                Associar ao Estoque
-              </h3>
+            <div className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6">
+              <div className="space-y-1">
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
+                  <PackagePlus className="h-4 w-4 text-primary" />
+                  Associar ao Estoque
+                </h3>
+                <p className="pl-6 text-xs text-muted-foreground">Defina onde esta etiqueta será registrada.</p>
+              </div>
+              {simulacaoAtiva && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
+                  Modo de simulação: você pode visualizar a leitura e testar a seleção de produto e lote, mas o cadastro fica bloqueado para não gravar dados de teste no banco.
+                </div>
+              )}
 
               {/* Select Produto */}
               <div className="space-y-2">
                 <Label htmlFor="select-produto">Produto</Label>
-                <Select value={produtoId} onValueChange={setProdutoId}>
-                  <SelectTrigger id="select-produto" className="bg-input border-border">
-                    <SelectValue placeholder="Selecione o produto..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {produtos.map((p) => (
-                      <SelectItem key={p.id_produto} value={String(p.id_produto)}>
-                        {p.nome}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Select Lote (FEFO) */}
-              <div className="space-y-2">
-                <Label htmlFor="select-lote">
-                  Lote{" "}
-                  <span className="text-xs text-muted-foreground font-normal ml-1">
-                    (ordenado por validade — FEFO)
-                  </span>
-                </Label>
-                <Select value={loteId} onValueChange={setLoteId} disabled={!produtoId || isLoadingLotes}>
-                  <SelectTrigger id="select-lote" className="bg-input border-border">
-                    {isLoadingLotes
-                      ? <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" />Carregando lotes...</span>
-                      : <SelectValue placeholder={produtoId ? "Selecione o lote..." : "Selecione um produto primeiro"} />
-                    }
-                  </SelectTrigger>
-                  <SelectContent>
-                    {lotes.length === 0 && (
-                      <div className="p-2 text-xs text-muted-foreground text-center">
-                        Nenhum lote encontrado para este produto.
-                      </div>
-                    )}
-                    {lotes.map((l) => {
-                      const dias = calcularDiasRestantes(l.data_validade);
-                      const badge = getBadgeValidade(dias);
-                      return (
-                        <SelectItem key={l.id_lote} value={String(l.id_lote)}>
-                          <div className="flex items-center justify-between w-full gap-3">
-                            <span className="font-mono text-xs">{l.codigo_lote}</span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${badge.cls}`}>
-                              {badge.label}
-                            </span>
-                          </div>
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-
-                {/* Preview do lote selecionado */}
-                {loteSelecionado && (
-                  <div className="rounded-lg bg-secondary/50 border border-border p-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1">
-                      <CalendarClock className="w-3 h-3" />
-                      Fabricação: <strong className="text-foreground ml-1">{formatarData(loteSelecionado.data_fabricacao)}</strong>
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <CalendarClock className="w-3 h-3" />
-                      Validade: <strong className="text-foreground ml-1">{formatarData(loteSelecionado.data_validade)}</strong>
-                    </span>
-                    <Badge variant="outline" className={badgeValidade.cls}>
-                      {badgeValidade.label}
-                    </Badge>
+                {erroProdutos ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                    <p className="text-sm text-destructive">Não foi possível carregar os produtos. Verifique a conexão e tente novamente.</p>
+                    <Button type="button" variant="outline" size="sm" onClick={() => recarregarProdutos()}>
+                      <RefreshCw className="w-3 h-3 mr-2" />Tentar novamente
+                    </Button>
                   </div>
+                ) : (
+                  <Select value={produtoId} onValueChange={(id) => { setProdutoId(id); setValidade(""); }} disabled={isLoadingProdutos || produtos.length === 0 || mutation.isPending}>
+                    <SelectTrigger id="select-produto" className="bg-input border-border">
+                      {isLoadingProdutos
+                        ? <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" />Carregando produtos...</span>
+                        : <SelectValue placeholder={produtos.length ? "Selecione o produto..." : "Nenhum produto disponível"} />
+                      }
+                    </SelectTrigger>
+                    <SelectContent>
+                      {produtos.map((p) => (
+                        <SelectItem key={p.id_produto} value={String(p.id_produto)}>
+                          {p.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
               </div>
+
+
+              <div className="space-y-2">
+                <Label htmlFor="select-local">Lote de armazenamento</Label>
+                {erroLocais ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                    <p className="text-sm text-destructive">Não foi possível carregar os locais.</p>
+                    <Button type="button" variant="outline" size="sm" onClick={() => recarregarLocais()}>
+                      <RefreshCw className="w-3 h-3 mr-2" />Tentar novamente
+                    </Button>
+                  </div>
+                ) : (
+                  <Select value={localId} onValueChange={setLocalId} disabled={isLoadingLocais || locais.length === 0 || mutation.isPending}>
+                    <SelectTrigger id="select-local" className="bg-input border-border">
+                      <SelectValue placeholder={isLoadingLocais ? "Carregando locais..." : locais.length ? "Selecione o local" : "Nenhum local ativo disponível"} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locais.map((local) => (
+                        <SelectItem key={local.id_local} value={String(local.id_local)}>
+                          {local.codigo} — {local.localizacao}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="quantidade-rfid">Quantidade de unidades</Label>
+                  <Input id="quantidade-rfid" type="number" inputMode="numeric" min={1} max={2147483647} step={1} required value={quantidade} disabled={mutation.isPending} onChange={(event) => setQuantidade(event.target.value)} />
+                </div>
+                <DataCadastroRfid id="data-rfid" prazo={prazo} data={validade} onChange={setValidade} disabled={mutation.isPending} />
+              </div>
+
 
               {/* Botão confirmar */}
               <Button
@@ -393,35 +613,51 @@ export function CadastroEtiquetaPage() {
               >
                 {mutation.isPending ? (
                   <><Loader2 className="w-4 h-4 animate-spin" />Cadastrando...</>
+                ) : simulacaoAtiva ? (
+                  <>Simulação — gravação desativada</>
                 ) : (
                   <><CheckCircle2 className="w-4 h-4" />Confirmar Cadastro</>
                 )}
               </Button>
             </div>
           )}
-        </div>
+          </TabsContent>
+        </Tabs>
 
-        {/* ── Col 3: Histórico da sessão ── */}
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold flex items-center gap-2 text-muted-foreground">
-            <History className="w-4 h-4" />
-            Cadastros desta sessão
-          </h3>
+        {/* ── Col 3: Cadastros recentes ── */}
+        <div className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5" aria-live="polite" aria-relevant="additions">
+          <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <History className="h-4 w-4 text-muted-foreground" />
+              Meus cadastros recentes
+            </h3>
+            <Badge variant="secondary" className="shrink-0 tabular-nums">{historico.length}/20</Badge>
+          </div>
 
-          {historico.length === 0 ? (
-            <div className="border border-border rounded-xl bg-card p-6 flex flex-col items-center gap-3 text-center text-muted-foreground text-xs">
-              <PackagePlus className="w-8 h-8 opacity-30" />
-              <p>Nenhum cadastro realizado ainda.</p>
-              <p className="opacity-70">Os registros confirmados aparecerão aqui.</p>
+          {carregandoHistorico ? (
+            <p className="text-sm text-muted-foreground" role="status">Carregando seus cadastros...</p>
+          ) : erroHistorico ? (
+            <div className="space-y-2 text-sm" role="alert">
+              <p>Não foi possível carregar seus cadastros.</p>
+              <Button size="sm" variant="outline" onClick={() => void recarregarHistorico()}>Tentar novamente</Button>
+            </div>
+          ) : historico.length === 0 ? (
+            <div className="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
+              <PackagePlus className="h-7 w-7 opacity-40" />
+              <div className="space-y-1">
+                <p className="font-medium text-foreground">Nenhum cadastro registrado por você</p>
+                <p className="leading-relaxed">As etiquetas confirmadas aparecerão aqui.</p>
+              </div>
             </div>
           ) : (
-            <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-              {historico.map((item, i) => {
-                const dias = calcularDiasRestantes(item.data_validade);
+            <div className="max-h-[680px] space-y-2 overflow-y-auto pr-1">
+              {historico.map((item) => {
+                const validadeItem = item.data_validade ?? undefined;
+                const dias = calcularDiasRestantes(validadeItem);
                 const badge = getBadgeValidade(dias);
                 return (
                   <div
-                    key={item.id + i}
+                    key={item.id_evento}
                     className="border border-border rounded-lg bg-card p-3 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -433,14 +669,15 @@ export function CadastroEtiquetaPage() {
                         OK
                       </Badge>
                     </div>
-                    <p className="text-sm font-medium leading-tight">{item.produto}</p>
+                    <p className="text-sm font-medium leading-tight">{item.produto} · {item.quantidade} un.</p>
+                    {item.lote_fabricacao && <p className="text-xs text-muted-foreground">Lote de fabricação {item.lote_fabricacao}</p>}
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-muted-foreground font-mono">{item.lote}</span>
+                      <span className="text-xs text-muted-foreground">{[item.codigo_local, item.localizacao].filter(Boolean).join(" — ") || "—"}</span>
                       <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${badge.cls}`}>
                         {badge.label}
                       </span>
                     </div>
-                    <p className="text-[10px] text-muted-foreground/60">{item.ts}</p>
+                    <p className="text-xs text-muted-foreground">Validade {formatarData(validadeItem)} · {new Date(item.data_hora).toLocaleString("pt-BR")}</p>
                   </div>
                 );
               })}

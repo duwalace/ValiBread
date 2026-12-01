@@ -1,5 +1,5 @@
 import { listarRelatorios, criarRelatorio } from '../models/relatorioModel.js';
-import { buscarRelatorioCompleto } from '../models/dashboardModel.js';
+import { buscarRelatorioCompleto, validarFiltrosRelatorio } from '../models/dashboardModel.js';
 
 export const listar = async (req, res) => {
   try {
@@ -34,18 +34,11 @@ export const gerar = async (req, res) => {
 export const previsualizar = async (req, res) => {
   try {
     const { tipo, dataInicio, dataFim } = req.query;
+    const filtros = { tipo, dataInicio, dataFim };
+    const erro = validarFiltrosRelatorio(filtros, true);
+    if (erro) return res.status(400).json({ erro });
 
-    if (!dataInicio || !dataFim) {
-      return res.status(400).json({ erro: 'dataInicio e dataFim são obrigatórios.' });
-    }
-
-    const inicioISO = `${dataInicio}T00:00:00`;
-    const fimISO   = `${dataFim}T23:59:59`;
-
-    let todos = [];
-
-    // Busca via função unificada (movimentações + perdas por lote vencido)
-    todos = await buscarRelatorioCompleto({ tipo, dataInicio, dataFim });
+    const todos = await buscarRelatorioCompleto(filtros);
 
     // Aplica limite de 100 registros após a mesclagem
     const amostra = todos.slice(0, 100);
@@ -67,7 +60,7 @@ export const previsualizar = async (req, res) => {
       movimentacoes: amostra,
     });
   } catch (error) {
-    console.error('[previsualizar] Erro inesperado:', error.message, error.stack);
-    return res.status(500).json({ erro: `Erro ao gerar pré-visualização: ${error.message}` });
+    console.error('[previsualizar] Erro ao consultar o relatório:', error);
+    return res.status(500).json({ erro: 'Não foi possível gerar a prévia do relatório.' });
   }
 };

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@/contexts/AuthContext';
 import api from '@/lib/api';
 
 // ── Tipos ──────────────────────────────────────────────────────
@@ -25,6 +26,7 @@ export interface MovimentacaoSemana {
 }
 
 export interface ItemInventario {
+  idPacote: number;
   tagRfid: string;
   nome: string;
   lote: string;
@@ -53,7 +55,8 @@ export interface DashboardData {
   movimentacaoMes: MovimentacaoSemana[];
   inventarioAtivoFEFO: ItemInventario[];
   alertasRecentes: AlertaRecente[];
-  totalAlertasAtivos: number;
+  totalAlertasRegistrados: number;
+  geradoEm: string;
 }
 
 export interface FiltrosDashboard {
@@ -68,18 +71,17 @@ export interface FiltrosDashboard {
 
 // ── Hook ───────────────────────────────────────────────────────
 export const useDashboard = (filtros: FiltrosDashboard = {}) => {
+  const { user } = useAuth();
   return useQuery<DashboardData>({
-    queryKey: ['dashboard', filtros],
-    queryFn: async () => {
+    queryKey: ['dashboard', 'estoque', user?.id, filtros],
+    queryFn: async ({ signal }) => {
       const params = Object.fromEntries(
         Object.entries(filtros).filter(([, v]) => v !== undefined && v !== '')
       );
-      const { data } = await api.get('/api/dashboard', { params });
+      const { data } = await api.get('/api/dashboard', { params, signal });
       return data;
     },
-    staleTime: 0,             // dado nunca é considerado "fresco" — sempre refetch ao navegar
-    refetchOnMount: 'always', // força refetch toda vez que o componente monta (volta ao Dashboard)
-    refetchInterval: 60_000,  // polling de segurança a cada 1min (ex: outro usuário faz mudanças)
-    retry: 2,
+    refetchInterval: 60_000,
+    retry: 1,
   });
 };

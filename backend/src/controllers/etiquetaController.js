@@ -1,4 +1,9 @@
-import { listarEtiquetas, associarEtiqueta, atualizarStatusEtiqueta } from '../models/rfidModel.js';
+import { listarEtiquetas, atualizarStatusEtiqueta } from '../models/rfidModel.js';
+import supabase from '../config/supabase.js';
+import { criarDispositivoService, obterStatusErroRfid } from '../services/dispositivoService.js';
+import { inteiroPositivo, salvarOperacaoRfid } from '../services/cadastroRfidService.js';
+
+const dispositivoService = criarDispositivoService(supabase);
 
 export const listar = async (req, res) => {
   try {
@@ -11,23 +16,11 @@ export const listar = async (req, res) => {
 };
 
 export const associar = async (req, res) => {
-  try {
-    const { epc, id_pacote } = req.body;
-    if (!epc || !id_pacote) {
-      return res.status(400).json({ erro: 'epc e id_pacote são obrigatórios.' });
-    }
-    if (typeof epc !== 'string' || epc.trim() === '') {
-      return res.status(400).json({ erro: 'O campo epc deve ser uma string EPC RFID válida (ex: E2000017220101181390E9FB).' });
-    }
-    const data = await associarEtiqueta(epc.trim().toUpperCase(), Number(id_pacote));
-    return res.status(201).json(data);
-  } catch (error) {
-    // Erro de UNIQUE constraint (epc ou id_pacote duplicado)
-    if (error.message.includes('duplicate') || error.message.includes('unique')) {
-      return res.status(409).json({ erro: 'EPC já cadastrado ou pacote já possui etiqueta.' });
-    }
-    return res.status(400).json({ erro: error.message });
+  const { epc, id_pacote } = req.body ?? {};
+  if (typeof epc !== 'string' || !epc.trim() || !inteiroPositivo(Number(id_pacote))) {
+    return res.status(400).json({ erro: 'Informe EPC e pacote válidos.' });
   }
+  return salvarOperacaoRfid(req, res, 'ASSOCIACAO', { p_epc: epc, p_pacote: Number(id_pacote) });
 };
 
 export const atualizarStatus = async (req, res) => {
@@ -38,5 +31,24 @@ export const atualizarStatus = async (req, res) => {
     return res.status(200).json(data);
   } catch (error) {
     return res.status(400).json({ erro: error.message });
+  }
+};
+
+// Exclusão RFID é uma ação administrativa feita pelo site, nunca pelo ESP32.
+export const excluirEtiqueta = async (req, res) => {
+  try {
+    const { epc } = req.body ?? {};
+    if (typeof epc !== 'string' || !epc.trim()) {
+      return res.status(400).json({ erro: 'Campo epc é obrigatório.' });
+    }
+
+    const resultado = await dispositivoService.excluir(epc.trim().toUpperCase());
+    return res.status(200).json({
+      mensagem: 'Etiqueta excluída com sucesso.',
+      ...resultado,
+    });
+  } catch (error) {
+    console.error('[etiquetaController.excluirEtiqueta]', error.message);
+    return res.status(obterStatusErroRfid(error)).json({ erro: error.message });
   }
 };

@@ -1,6 +1,6 @@
-import React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, Loader2, Calendar, FileSpreadsheet, FileText } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -11,14 +11,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { baixarDocumento, type ReferenciaDocumento } from "@/lib/documentos";
 
-interface ChatbotExport {
-  id_export: number;
-  nome_arquivo: string;
-  url_arquivo: string;
+interface ChatbotExport extends ReferenciaDocumento {
   data_geracao: string;
-  usuario_nome: string;
-  usuario_email: string;
 }
 
 const fetchDocumentos = async (): Promise<ChatbotExport[]> => {
@@ -27,14 +24,19 @@ const fetchDocumentos = async (): Promise<ChatbotExport[]> => {
 };
 
 export function DocumentosPage() {
+  const { user } = useAuth();
   const { data: exportsList, isLoading, isError } = useQuery({
-    queryKey: ['documentosList'],
+    queryKey: ['documentosList', user?.id],
     queryFn: fetchDocumentos,
+    enabled: !!user,
   });
 
-  const handleDownload = (url: string) => {
-    window.open(url, '_blank');
-  };
+  const download = useMutation({
+    mutationFn: baixarDocumento,
+    onError: (error: { response?: { status?: number } }) => {
+      toast.error(error.response?.status === 404 ? "O arquivo está indisponível no armazenamento." : "Não foi possível baixar o documento.");
+    },
+  });
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -44,7 +46,7 @@ export function DocumentosPage() {
           Documentos Gerados
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Acompanhe todos os relatórios e planilhas gerados pelos usuários do sistema.
+          Consulte os relatórios e as planilhas que você gerou.
         </p>
       </div>
 
@@ -54,26 +56,25 @@ export function DocumentosPage() {
             <TableRow className="border-border">
               <TableHead className="font-medium">Data de Geração</TableHead>
               <TableHead className="font-medium">Arquivo</TableHead>
-              <TableHead className="font-medium">Usuário Responsável</TableHead>
               <TableHead className="font-medium text-right">Ação</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={4} className="h-24 text-center">
+                <TableCell colSpan={3} className="h-24 text-center">
                   <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary" />
                 </TableCell>
               </TableRow>
             ) : isError ? (
               <TableRow>
-                <TableCell colSpan={4} className="h-24 text-center text-destructive">
+                <TableCell colSpan={3} className="h-24 text-center text-destructive">
                   Erro ao carregar os documentos.
                 </TableCell>
               </TableRow>
             ) : !exportsList || exportsList.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
                   Nenhum documento foi gerado ainda.
                 </TableCell>
               </TableRow>
@@ -92,21 +93,16 @@ export function DocumentosPage() {
                       {item.nome_arquivo}
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col">
-                      <span className="text-sm font-medium">{item.usuario_nome}</span>
-                      <span className="text-xs text-muted-foreground">{item.usuario_email}</span>
-                    </div>
-                  </TableCell>
                   <TableCell className="text-right">
                     <Button 
                       variant="outline" 
                       size="sm" 
                       className="gap-2"
-                      onClick={() => handleDownload(item.url_arquivo)}
+                      disabled={download.isPending}
+                      onClick={() => download.mutate(item)}
                     >
                       <Download className="w-4 h-4" />
-                      Baixar Novamente
+                      {download.isPending && download.variables?.id_export === item.id_export ? "Baixando..." : "Baixar"}
                     </Button>
                   </TableCell>
                 </TableRow>

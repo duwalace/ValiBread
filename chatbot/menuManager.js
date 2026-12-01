@@ -11,8 +11,7 @@ export const getMenuPrincipal = () => {
       { key: '1', label: '📦 Quantidade' },
       { key: '2', label: '⚠️ Produtos em Risco' },
       { key: '3', label: '🔄 Entradas e Saídas' },
-      { key: '4', label: '🗑️ Perdas' },
-      { key: '0', label: 'Fechar' }
+      { key: '4', label: '🗑️ Perdas' }
     ]
   };
 };
@@ -32,14 +31,14 @@ export const getMenuQuantidade = (produtos) => {
   };
 };
 
-export const getMenuRisco = () => {
+export const getMenuRisco = (dias = 7) => {
   return {
     message: '⚠️ Produtos em Risco — Selecione a Faixa',
     options: [
       { key: '1', label: 'Vencendo em até 3 dias' },
       { key: '2', label: 'Vencendo em até 5 dias' },
       { key: '3', label: 'Vencendo em até 7 dias' },
-      { key: '*', label: 'Exportar planilha (7 dias)' },
+      { key: '*', label: `Exportar planilha (${dias} dias)` },
       { key: '0', label: 'Voltar' }
     ]
   };

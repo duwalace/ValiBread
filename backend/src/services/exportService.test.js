@@ -1,84 +1,79 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gerarRelatorioPersonalizado } from './exportService.js';
-import * as dashboardModel from '../models/dashboardModel.js';
-import { getTenantSupabase } from '../config/supabaseTenant.js';
+import { buscarRelatorioCompleto } from '../models/dashboardModel.js';
 
-// Isola o banco de dados e as dependências
-vi.mock('../models/dashboardModel.js', () => ({
-  buscarRelatorioMovimentacaoSecure: vi.fn()
+const { upload, inserirRegistro } = vi.hoisted(() => ({
+  upload: vi.fn(),
+  inserirRegistro: vi.fn(),
 }));
 
-vi.mock('../config/supabaseTenant.js', () => ({
-  getTenantSupabase: vi.fn()
+vi.mock('../models/dashboardModel.js', () => ({ buscarRelatorioCompleto: vi.fn() }));
+
+vi.mock('../config/supabase.js', () => ({
+  default: {
+    from: vi.fn(() => ({ insert: inserirRegistro })),
+    storage: { from: vi.fn(() => ({
+      upload,
+    })) },
+  },
 }));
 
-describe('ExportService - Relatórios Personalizados', () => {
-  const mockToken = 'mock-user-token-123';
-  const mockTenantSupabase = { mockClient: true };
-  
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(getTenantSupabase).mockReturnValue(mockTenantSupabase);
-  });
+const filtros = { tipo: 'Entrada', dataInicio: '2026-04-01', dataFim: '2026-04-30' };
+const linhas = [{
+  tipo_movimentacao: 'Entrada',
+  data_hora: '2026-04-15T10:00:00Z',
+  pacote: {
+    lote: {
+      codigo_lote: 'LOTE-123',
+      produto: { nome: 'Pão Francês' },
+    },
+  },
+}];
 
-  const mockFiltros = {
-    tipo: 'ENTRADA',
-    dataInicio: '2026-04-01',
-    dataFim: '2026-04-30'
-  };
-
-  const mockData = [
-    {
-      tipo_movimentacao: 'ENTRADA',
-      data_hora: '2026-04-15T10:00:00Z',
-      pacote: {
-        lote: {
-          codigo_lote: 'LOTE-123',
-          produto: { nome: 'Pão Francês' }
-        }
-      }
-    }
-  ];
-
-  it('should call the database model with correct filters and sandboxed tenant client', async () => {
-    // Arrange
-    vi.mocked(dashboardModel.buscarRelatorioMovimentacaoSecure).mockResolvedValue(mockData);
-
-    // Act
-    await gerarRelatorioPersonalizado(mockFiltros, mockToken, 'EXCEL');
-
-    // Assert: O isolamento de Tenant foi inicializado com o JWT
-    expect(getTenantSupabase).toHaveBeenCalledWith(mockToken);
-    
-    // Assert: Os filtros (regra de negócio) e o cliente sandboxed foram passados para a camada de DB
-    expect(dashboardModel.buscarRelatorioMovimentacaoSecure).toHaveBeenCalledWith(
-      mockFiltros, 
-      mockTenantSupabase
-    );
-  });
-
-  it('should return a valid Buffer when exporting to EXCEL with filters applied', async () => {
-    // Arrange
-    vi.mocked(dashboardModel.buscarRelatorioMovimentacaoSecure).mockResolvedValue(mockData);
-
-    // Act
-    const resultBuffer = await gerarRelatorioPersonalizado(mockFiltros, mockToken, 'EXCEL');
-
-    // Assert: Resultado observável válido
-    expect(resultBuffer).toBeInstanceOf(Buffer);
-    expect(resultBuffer.length).toBeGreaterThan(0);
-  });
-
-  it('should return a valid Buffer when exporting to PDF with filters applied', async () => {
-    // Arrange
-    vi.mocked(dashboardModel.buscarRelatorioMovimentacaoSecure).mockResolvedValue(mockData);
-
-    // Act
-    const resultBuffer = await gerarRelatorioPersonalizado(mockFiltros, mockToken, 'PDF');
-
-    // Assert: Resultado observável válido
-    expect(resultBuffer).toBeInstanceOf(Buffer);
-    expect(resultBuffer.length).toBeGreaterThan(0);
-  });
+beforeEach(() => {
+  vi.clearAllMocks();
+  buscarRelatorioCompleto.mockResolvedValue(linhas);
+  upload.mockResolvedValue({});
+  inserirRegistro.mockResolvedValue({});
 });
 
+describe('exportação de relatórios', () => {
+  it('consulta os filtros selecionados e registra o arquivo para o usuário autenticado', async () => {
+    await gerarRelatorioPersonalizado(filtros, 123, 'EXCEL');
+
+    expect(buscarRelatorioCompleto).toHaveBeenCalledWith(filtros);
+    const [nome, arquivo, opcoes] = upload.mock.calls[0];
+    expect(nome).toMatch(/^Dashboard_Entrada_.*\.xlsx$/);
+    expect(arquivo).toBeInstanceOf(Buffer);
+    expect(opcoes.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(inserirRegistro).toHaveBeenCalledWith([{
+      id_usuario: 123,
+      nome_arquivo: nome,
+      url_arquivo: `storage://chatbot_exports/${nome}`,
+    }]);
+  });
+
+  it('grava arquivos distintos para exportações simultâneas', async () => {
+    await Promise.all([
+      gerarRelatorioPersonalizado(filtros, 123, 'PDF'),
+      gerarRelatorioPersonalizado(filtros, 456, 'PDF'),
+    ]);
+
+    const nomes = upload.mock.calls.map(([nome]) => nome);
+    expect(nomes).toHaveLength(2);
+    expect(new Set(nomes).size).toBe(nomes.length);
+  });
+
+  it('retorna o arquivo mesmo se o armazenamento do histórico estiver indisponível', async () => {
+    upload.mockResolvedValueOnce({ error: { message: 'falha no armazenamento' } });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const arquivo = await gerarRelatorioPersonalizado(filtros, 123, 'PDF');
+      expect(arquivo.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(inserirRegistro).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+});

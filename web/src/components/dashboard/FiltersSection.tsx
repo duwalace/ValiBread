@@ -1,147 +1,104 @@
 import { useState } from "react";
-import { Calendar, Search } from "lucide-react";
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useDashboardContext } from "@/contexts/DashboardContext";
 import { useProdutos } from "@/hooks/useProdutos";
 import type { FiltrosDashboard } from "@/hooks/useDashboard";
 
-/** Converte "DD/MM/AAAA" → "AAAA-MM-DD" (ISO 8601 aceito pelo backend) */
-const parseDateBR = (v: string): string => {
-  const match = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (!match) return "";
-  return `${match[3]}-${match[2]}-${match[1]}`;
-};
+const datas = [
+  ["Fabricação", "dataFabricacaoInicio", "dataFabricacaoFim"],
+  ["Validade", "dataValidadeInicio", "dataValidadeFim"],
+] as const;
 
-/** Extrai [inicio, fim] de uma string "DD/MM/AAAA - DD/MM/AAAA" */
-const parseRangeField = (raw: string): [string, string] => {
-  const parts = raw.split(" - ").map((s) => s.trim());
-  return [parseDateBR(parts[0] ?? ""), parseDateBR(parts[1] ?? "")];
-};
-
-/** Formata string ISO para exibição BR — usado como placeholder computed */
-const hoje = () => {
-  const d = new Date();
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-};
-
-const FiltersSection = () => {
-  const { setFiltros } = useDashboardContext();
-  const { data: produtos = [] } = useProdutos();
-
-  const [fabricacao, setFabricacao] = useState("");
-  const [validade, setValidade] = useState("");
-  const [categoria, setCategoria] = useState("");
-  const [loteRfid, setLoteRfid] = useState("");
-
-  const aplicarFiltros = () => {
-    const filtros: FiltrosDashboard = {};
-    const [fabInicio, fabFim] = parseRangeField(fabricacao);
-    const [valInicio, valFim] = parseRangeField(validade);
-    if (fabInicio) filtros.dataFabricacaoInicio = fabInicio;
-    if (fabFim) filtros.dataFabricacaoFim = fabFim;
-    if (valInicio) filtros.dataValidadeInicio = valInicio;
-    if (valFim) filtros.dataValidadeFim = valFim;
-    if (categoria) filtros.categoria = categoria;
-    // Campo unificado: filtra por lote E por epc simultaneamente
-    if (loteRfid.trim()) {
-      filtros.lote = loteRfid.trim();
-      filtros.tagRfid = loteRfid.trim();
-    }
-    setFiltros(filtros);
+export default function FiltersSection() {
+  const { filtros, setFiltros } = useDashboardContext();
+  const { data: produtos = [], isError, isPending, refetch } = useProdutos();
+  const [rascunho, setRascunho] = useState<FiltrosDashboard>(filtros);
+  const [erro, setErro] = useState("");
+  const [mostrarCampos, setMostrarCampos] = useState(false);
+  const editar = (campo: keyof FiltrosDashboard, valor: string) => {
+    setErro("");
+    setRascunho(atual => ({ ...atual, [campo]: valor }));
   };
-
-  const fieldClass =
-    "bg-input border border-border/50 rounded-md text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-all h-9 px-3 w-full";
+  const ativos = Object.keys(filtros).length;
 
   return (
-    <div className="border border-border/50 shadow-sm rounded-xl p-6 bg-card max-w-[1600px] mx-auto mt-6">
-      <h3 className="text-xs font-semibold text-muted-foreground mb-3 italic">Filtros de Produtos</h3>
-
-      {/* LINHA 1 — Dois date-range pickers ocupando 50% cada */}
-      <div className="grid grid-cols-2 gap-4 mb-3">
-        {/* De Fabricação */}
-        <div>
-          <label className="text-xs text-muted-foreground flex items-center gap-1 mb-1">
-            <Calendar className="w-3 h-3" /> De Fabricação (DD/MM/AAAA)
-          </label>
-          <div className="relative">
-            <Input
-              id="filtro-fabricacao"
-              placeholder={`[DD/MM/AAAA] - [DD/MM/AAAA]`}
-              value={fabricacao}
-              onChange={(e) => setFabricacao(e.target.value)}
-              className={fieldClass}
-            />
-            <Calendar className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+    <form className="space-y-4 rounded-xl border bg-card p-4 sm:p-5" onSubmit={event => {
+      event.preventDefault();
+      for (const [rotulo, inicio, fim] of datas) {
+        if (rascunho[inicio] && rascunho[fim] && rascunho[inicio] > rascunho[fim]) {
+          setErro(`Em ${rotulo.toLowerCase()}, a data final deve ser igual ou posterior à inicial.`);
+          return;
+        }
+      }
+      setFiltros(Object.fromEntries(Object.entries(rascunho).flatMap(([campo, valor]) =>
+        valor.trim() ? [[campo, valor.trim()]] : []
+      )));
+    }}>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="flex items-center gap-2 font-semibold"><SlidersHorizontal className="h-4 w-4 text-primary" aria-hidden="true" /> Filtros do estoque</h2>
+        {ativos > 0 && <span role="status" className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{ativos} {ativos === 1 ? "filtro aplicado" : "filtros aplicados"}</span>}
+        <Button type="button" variant="ghost" size="sm" className="ml-auto px-2 sm:hidden" aria-expanded={mostrarCampos} aria-controls="campos-filtros-estoque" onClick={() => setMostrarCampos(atual => !atual)}>
+          {mostrarCampos ? "Recolher" : "Mostrar"}
+          <ChevronDown className={mostrarCampos ? "rotate-180" : ""} aria-hidden="true" />
+        </Button>
+      </div>
+      <div id="campos-filtros-estoque" className={mostrarCampos ? "space-y-4" : "hidden space-y-4 sm:block"}>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="space-y-2">
+            <Label htmlFor="filtro-categoria">Produto</Label>
+            <div className="relative">
+              <select id="filtro-categoria" value={rascunho.categoria ?? ""} onChange={e => editar("categoria", e.target.value)} className="h-10 w-full appearance-none rounded-md border border-input bg-background px-3 pr-9 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <option value="">{isPending ? "Carregando produtos…" : "Todos os produtos"}</option>
+                {produtos.map(produto => <option key={produto.id_produto} value={produto.nome}>{produto.nome}</option>)}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            </div>
+            {isError && <button type="button" onClick={() => void refetch()} className="text-sm text-primary underline">Recarregar produtos</button>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="filtro-lote">Lote</Label>
+            <Input id="filtro-lote" value={rascunho.lote ?? ""} maxLength={150} placeholder="Código do lote" onChange={e => editar("lote", e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="filtro-rfid">Etiqueta RFID</Label>
+            <Input id="filtro-rfid" value={rascunho.tagRfid ?? ""} maxLength={64} placeholder="Código da etiqueta" onChange={e => editar("tagRfid", e.target.value)} />
           </div>
         </div>
-
-        {/* De Validade */}
-        <div>
-          <label className="text-xs text-muted-foreground flex items-center gap-1 mb-1">
-            <Calendar className="w-3 h-3" /> De Validade
-          </label>
-          <div className="relative">
-            <Input
-              id="filtro-validade"
-              placeholder={`[DD/MM/AAAA] - [DD/MM/AAAA]`}
-              value={validade}
-              onChange={(e) => setValidade(e.target.value)}
-              className={fieldClass}
-            />
-            <Calendar className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+          <details className="min-w-0 flex-1 rounded-md border bg-background/40 px-3 py-2.5">
+            <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Filtrar por fabricação ou validade</summary>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {datas.map(([rotulo, inicio, fim]) => (
+                <fieldset key={rotulo} className="min-w-0 space-y-2">
+                  <legend className="text-sm font-medium">{rotulo}</legend>
+                  <div className="grid grid-cols-2 gap-2 [color-scheme:dark]">
+                    <div className="min-w-0">
+                      <Label htmlFor={inicio} className="mb-1 block text-xs text-muted-foreground">De</Label>
+                      <Input className="min-w-0 px-2" id={inicio} type="date" aria-label={rotulo + " inicial"} max="9999-12-31" value={rascunho[inicio] ?? ""} onChange={e => editar(inicio, e.target.value)} />
+                    </div>
+                    <div className="min-w-0">
+                      <Label htmlFor={fim} className="mb-1 block text-xs text-muted-foreground">Até</Label>
+                      <Input className="min-w-0 px-2" id={fim} type="date" aria-label={rotulo + " final"} max="9999-12-31" value={rascunho[fim] ?? ""} onChange={e => editar(fim, e.target.value)} />
+                    </div>
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          </details>
+          <div className="flex flex-wrap gap-2 lg:justify-end">
+            <Button type="button" variant="outline" onClick={() => {
+              setRascunho({});
+              setFiltros({});
+              setErro("");
+            }}>Limpar</Button>
+            <Button id="btn-aplicar-filtros" type="submit" className="gap-2 text-background"><Search className="h-4 w-4" aria-hidden="true" /> Aplicar filtros</Button>
           </div>
         </div>
+        {erro && <p className="text-sm text-red-400" role="alert">{erro}</p>}
       </div>
-
-      {/* LINHA 2 — Categoria (40%) + Lote/RFID (40%) + Botão (20%) */}
-      <div className="grid gap-3" style={{ gridTemplateColumns: "2fr 2fr 1fr" }}>
-        {/* Categoria — dropdown com produtos reais do banco */}
-        <div>
-          <label className="text-xs text-muted-foreground mb-1 block">Categoria</label>
-          <select
-            id="filtro-categoria"
-            value={categoria}
-            onChange={(e) => setCategoria(e.target.value)}
-            className={fieldClass}
-            style={{ appearance: "none" }}
-          >
-            <option value="">Categoria (ex: Pão de Forma)</option>
-            {produtos.map((p: { id_produto: number; nome: string }) => (
-              <option key={p.id_produto} value={p.nome}>
-                {p.nome}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Lote/RFID — campo unificado que filtra por codigo_lote E epc */}
-        <div>
-          <label className="text-xs text-muted-foreground mb-1 block">Lote/RFID</label>
-          <Input
-            id="filtro-lote-rfid"
-            placeholder="Digite Lote/RFID... R"
-            value={loteRfid}
-            onChange={(e) => setLoteRfid(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && aplicarFiltros()}
-            className={fieldClass}
-          />
-        </div>
-
-        {/* Botão Aplicar */}
-        <div className="flex items-end">
-          <Button
-            id="btn-aplicar-filtros"
-            onClick={aplicarFiltros}
-            className="w-full h-9 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm rounded-md transition-colors"
-          >
-            Aplicar Filtros
-          </Button>
-        </div>
-      </div>
-    </div>
+    </form>
   );
-};
-
-export default FiltersSection;
+}

@@ -1,5 +1,15 @@
 import supabase from '../config/supabase.js';
 
+export const listarLeitoresVinculados = async (responsavel, id) => {
+  let consulta = supabase.from('rfid_dispositivo_credencial')
+    .select('leitor_rfid!inner(id_leitor,codigo_equipamento,localizacao,status,ultimo_sinal_em)')
+    .eq('id_responsavel', responsavel).order('id_leitor');
+  if (id !== undefined) consulta = consulta.eq('id_leitor', id);
+  const { data, error } = await consulta;
+  if (error) throw error;
+  return data.map(({ leitor_rfid }) => leitor_rfid);
+};
+
 // ─────────────────────────────────────────────
 // LEITOR RFID
 // ─────────────────────────────────────────────
@@ -41,6 +51,17 @@ export const atualizarLeitor = async (id, dados) => {
     .select()
     .single();
   if (error) throw new Error(`Erro ao atualizar leitor: ${error.message}`);
+  return data;
+};
+
+export const registrarSinalLeitor = async (id) => {
+  const { data, error } = await supabase
+    .from('leitor_rfid')
+    .update({ ultimo_sinal_em: new Date().toISOString() })
+    .eq('id_leitor', id)
+    .select('id_leitor, codigo_equipamento, localizacao, status, ultimo_sinal_em')
+    .single();
+  if (error) throw new Error(`Erro ao registrar heartbeat do leitor: ${error.message}`);
   return data;
 };
 
@@ -194,10 +215,11 @@ export const atualizarStatusPacote = async (id_pacote, novoStatus) => {
 // LEITURA RFID RAW
 // ─────────────────────────────────────────────
 
-export const listarLeiturasRaw = async (filtros = {}) => {
+export const listarLeiturasRaw = async (responsavel, filtros = {}) => {
   let query = supabase
     .from('leitura_rfid_raw')
     .select('*, leitor_rfid ( codigo_equipamento, localizacao )')
+    .eq('id_responsavel', responsavel)
     .order('data_hora', { ascending: false });
 
   if (filtros.epc) query = query.ilike('epc', `%${filtros.epc}%`);
@@ -212,10 +234,10 @@ export const listarLeiturasRaw = async (filtros = {}) => {
   return data;
 };
 
-export const inserirLeituraRaw = async (epc, id_leitor, rssi = null) => {
+export const inserirLeituraRaw = async (epc, id_leitor, rssi, id_responsavel) => {
   const { data, error } = await supabase
     .from('leitura_rfid_raw')
-    .insert([{ epc, id_leitor, rssi }])
+    .insert([{ epc, id_leitor, rssi, id_responsavel }])
     .select()
     .single();
   if (error) throw new Error(`Erro ao inserir leitura raw: ${error.message}`);

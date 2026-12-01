@@ -1,15 +1,4 @@
 import { listarPacotes, criarPacote, atualizarPacoteStatus, deletarPacote } from '../models/estoqueModel.js';
-import { registrarMovimentacao } from '../models/movimentacaoModel.js';
-
-// Mapeamento de transição de status → tipo de movimentação
-// Reflete a lógica de negócio: ao mover um pacote manualmente via painel admin,
-// o tipo de movimentação é inferido automaticamente para alimentar o gráfico do dashboard.
-const inferirTipoMovimentacao = (statusAntigo, statusNovo) => {
-  if (statusNovo === 'EM_ESTOQUE')  return 'Entrada';      // voltou ao estoque ou entrou
-  if (statusNovo === 'EXPEDIDO')    return 'Saída';         // saiu do armazém
-  if (statusNovo === 'SEPARADO')    return 'Transferência'; // separado para expedição
-  return null; // transição desconhecida → não registra movimentação
-};
 
 export const listar = async (req, res) => {
   try {
@@ -34,34 +23,42 @@ export const criar = async (req, res) => {
 
 export const atualizarStatus = async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, justificativa } = req.body ?? {};
     if (!status) return res.status(400).json({ erro: 'Campo status é obrigatório.' });
 
     const id_pacote = Number(req.params.id);
-
-    // Atualiza o status do pacote
-    const pacoteAtualizado = await atualizarPacoteStatus(id_pacote, status);
-
-    // Infere e registra a movimentação correspondente automaticamente
-    const tipoMovimentacao = inferirTipoMovimentacao(null, status);
-    if (tipoMovimentacao) {
-      try {
-        // id_usuario extraído do JWT pelo authMiddleware (pode ser null se não autenticado)
-        const id_usuario = req.usuario?.id_usuario ?? null;
-        await registrarMovimentacao({
-          tipo_movimentacao: tipoMovimentacao,
-          id_pacote,
-          id_usuario,
-        });
-      } catch (errMovimentacao) {
-        // Não falha a requisição principal se a movimentação não puder ser registrada
-        console.warn(`[pacoteController] Aviso: status atualizado mas movimentação não registrada: ${errMovimentacao.message}`);
-      }
+    if (!Number.isInteger(id_pacote) || id_pacote < 1) {
+      return res.status(400).json({ erro: 'Identificador de pacote inválido.' });
     }
+
+    // A alteração de status e o registro da movimentação acontecem
+    // juntos no PostgreSQL, sem risco de salvar apenas uma das operações.
+    const id_usuario = req.usuario?.id_usuario ?? null;
+    if (status === 'EM_ESTOQUE') {
+      const motivo = typeof justificativa === 'string' ? justificativa.trim() : '';
+      if ([...motivo].length < 8 || [...motivo].length > 500) {
+        return res.status(400).json({ erro: 'Informe uma justificativa entre 8 e 500 caracteres.' });
+      }
+      const pacote = await atualizarPacoteStatus(id_pacote, status, id_usuario, motivo);
+      return res.status(200).json(pacote);
+    }
+    const pacoteAtualizado = await atualizarPacoteStatus(id_pacote, status, id_usuario);
 
     return res.status(200).json(pacoteAtualizado);
   } catch (error) {
-    return res.status(400).json({ erro: error.message });
+    if (error.code === 'PGRST202' && req.body?.status === 'EM_ESTOQUE') {
+      return res.status(503).json({ erro: 'O retorno ao estoque aguarda a migração de auditoria no banco.' });
+    }
+    const statusHttp = error.code === 'P0002' ? 404
+      : error.code === '42501' ? 403
+      : error.code === '22023' ? 400
+      : 500;
+    if (statusHttp === 500) {
+      console.error('[pacoteController.atualizarStatus]', error.message);
+    }
+    return res.status(statusHttp).json({
+      erro: statusHttp === 500 ? 'Não foi possível atualizar o pacote. Tente novamente.' : error.message,
+    });
   }
 };
 
@@ -70,6 +67,15 @@ export const deletar = async (req, res) => {
     await deletarPacote(req.params.id);
     return res.status(204).send();
   } catch (error) {
-    return res.status(400).json({ erro: error.message });
+    const statusHttp = error.code === 'P0002' ? 404
+      : error.code === '55000' ? 409
+      : error.code === '22023' ? 400
+      : 500;
+    if (statusHttp === 500) {
+      console.error('[pacoteController.deletar]', error.message);
+    }
+    return res.status(statusHttp).json({
+      erro: statusHttp === 500 ? 'Não foi possível excluir o pacote. Tente novamente.' : error.message,
+    });
   }
 };

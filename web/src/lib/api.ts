@@ -1,30 +1,34 @@
-import axios from 'axios';
+import axios from "axios";
+import { toast } from "sonner";
 
 /**
- * Instância axios centralizada com baseURL configurada via variável de ambiente.
- * Adiciona automaticamente o token JWT em todas as requisições autenticadas.
+ * Instância axios centralizada. O backend continua sendo a autoridade
+ * para validar JWT; o evento sincroniza o encerramento com o AuthContext.
  */
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:3000',
+  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:3000",
 });
 
-// Interceptor de requisição: injeta o token JWT do localStorage
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  const token = localStorage.getItem("token");
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
-// Interceptor de resposta: redireciona para login em caso de 401/403
+let expiryNoticeShown = false;
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 || error.response?.status === 403) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('usuario');
-      window.location.href = '/login';
+    if (error.response?.status === 401 && localStorage.getItem("token")) {
+      localStorage.removeItem("token");
+      localStorage.removeItem("usuario");
+      if (!expiryNoticeShown) {
+        expiryNoticeShown = true;
+        toast.error("Sua sessão expirou. Entre novamente.");
+        window.dispatchEvent(new Event("auth:session-expired"));
+        window.setTimeout(() => { expiryNoticeShown = false; }, 1500);
+      }
     }
     return Promise.reject(error);
   }

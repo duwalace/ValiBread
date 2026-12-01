@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { Settings, UserCircle, KeyRound, Bell, Rss, Info } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { Settings, UserCircle, KeyRound, ShieldCheck, Info } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { changePassword } from "@/lib/adminService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import {
   Card,
@@ -26,6 +26,7 @@ import {
 
 export function SettingsPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   
   const [email, setEmail] = useState("");
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
@@ -33,39 +34,28 @@ export function SettingsPage() {
   const [novaSenha, setNovaSenha] = useState("");
   const [confirmarNovaSenha, setConfirmarNovaSenha] = useState("");
 
-  const [alertasEmail, setAlertasEmail] = useState(false);
-  const [painelRfid, setPainelRfid] = useState(true);
+  useEffect(() => {
+    if (searchParams.get("alterarSenha") === "1") {
+      setIsPasswordDialogOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("alterarSenha");
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
-  // Load user data and preferences
+  // O e-mail é exibido a partir dos dados da sessão; não é uma preferência local.
   useEffect(() => {
     const rawUser = localStorage.getItem("usuario");
-    if (rawUser) {
-      try {
-        const parsed = JSON.parse(rawUser);
-        setEmail(parsed.email || "");
-      } catch (e) {
-        console.error("Erro ao ler usuário do localStorage");
-      }
+    if (!rawUser) return;
+
+    try {
+      const parsed = JSON.parse(rawUser);
+      setEmail(typeof parsed.email === "string" ? parsed.email : "");
+    } catch {
+      setEmail("");
+      toast.error("Não foi possível carregar os dados da conta.");
     }
-
-    const prefAlertas = localStorage.getItem("pref_alertas_email");
-    if (prefAlertas !== null) setAlertasEmail(prefAlertas === "true");
-
-    const prefRfid = localStorage.getItem("pref_painel_rfid");
-    if (prefRfid !== null) setPainelRfid(prefRfid === "true");
   }, []);
-
-  const handleToggleAlertas = (checked: boolean) => {
-    setAlertasEmail(checked);
-    localStorage.setItem("pref_alertas_email", String(checked));
-    toast.success("Preferência de alertas atualizada");
-  };
-
-  const handleToggleRfid = (checked: boolean) => {
-    setPainelRfid(checked);
-    localStorage.setItem("pref_painel_rfid", String(checked));
-    toast.success("Preferência do painel RFID atualizada");
-  };
 
   const passwordMutation = useMutation({
     mutationFn: async () => {
@@ -105,7 +95,7 @@ export function SettingsPage() {
           Configurações
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Gerencie seu perfil e as preferências do sistema.
+          Consulte seus dados de acesso e gerencie a segurança da sua conta.
         </p>
       </div>
 
@@ -126,61 +116,43 @@ export function SettingsPage() {
             </div>
             <div className="space-y-1">
               <Label className="text-muted-foreground">E-mail</Label>
-              <div className="font-medium">{email || "—"}</div>
+              <div className="font-medium">{email || "Não informado"}</div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-muted-foreground">Perfil de acesso</Label>
+              <div className="font-medium">
+                {user?.role === "Admin" ? "Administrador" : user?.role === "Gerente" ? "Gerente" : user?.role === "Operador" ? "Operador" : "Não identificado"}
+              </div>
             </div>
             <div className="pt-2">
-              <Button 
-                variant="outline" 
-                className="gap-2"
-                onClick={() => setIsPasswordDialogOpen(true)}
-              >
-                <KeyRound className="w-4 h-4" />
-                Alterar Senha
-              </Button>
+              <span className="text-xs text-muted-foreground">
+                Para trocar sua senha, utilize a seção Segurança da Conta.
+              </span>
             </div>
           </CardContent>
         </Card>
 
-        {/* Preferências do Sistema */}
+        {/* Segurança da conta */}
         <Card className="border-border">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <Settings className="w-5 h-5 text-sky-500" />
-              Preferências do Sistema
+              <ShieldCheck className="w-5 h-5 text-sky-500" />
+              Segurança da Conta
             </CardTitle>
-            <CardDescription>Ajustes locais da sua conta</CardDescription>
+            <CardDescription>Gerencie suas credenciais de acesso</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="flex items-center justify-between space-x-2">
-              <div className="flex flex-col space-y-1">
-                <Label className="flex items-center gap-2 font-medium">
-                  <Bell className="w-4 h-4 text-amber-500" />
-                  Alertas por E-mail
-                </Label>
-                <span className="text-xs text-muted-foreground">
-                  Receber resumo diário de produtos próximos ao vencimento.
-                </span>
-              </div>
-              <Switch 
-                checked={alertasEmail}
-                onCheckedChange={handleToggleAlertas}
-              />
-            </div>
-            <div className="flex items-center justify-between space-x-2">
-              <div className="flex flex-col space-y-1">
-                <Label className="flex items-center gap-2 font-medium">
-                  <Rss className="w-4 h-4 text-emerald-500" />
-                  Painel RFID no Dashboard
-                </Label>
-                <span className="text-xs text-muted-foreground">
-                  Exibir card de monitoramento de antenas na tela inicial.
-                </span>
-              </div>
-              <Switch 
-                checked={painelRfid}
-                onCheckedChange={handleToggleRfid}
-              />
-            </div>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              A senha é armazenada de forma protegida e só pode ser alterada mediante confirmação da senha atual.
+            </p>
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={() => setIsPasswordDialogOpen(true)}
+            >
+              <KeyRound className="w-4 h-4" />
+              Alterar Senha
+            </Button>
           </CardContent>
         </Card>
 

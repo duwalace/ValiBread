@@ -53,7 +53,7 @@ npm run install:all
 
 # 3. Configure as variáveis de ambiente
 cp backend/.env.example backend/.env
-# Edite backend/.env com suas credenciais do Supabase e JWT_SECRET
+# Preencha SUPABASE_URL, SUPABASE_KEY e JWT_SECRET no arquivo local
 
 # 4. Execute a stack completa (1 único terminal)
 npm start
@@ -62,7 +62,57 @@ npm start
 O comando `npm start` na raiz inicia **simultaneamente**:
 - `[WEB]` Frontend React em `http://localhost:8080`
 - `[BACKEND]` API Express em `http://localhost:3000`
-- `[CHATBOT]` Servidor WebSocket em `http://localhost:3001`
+- `[CHATBOT]` Servidor WebSocket em `http://localhost:3002`
+
+O assistente usa a `JWT_SECRET` do backend e aceita contas ativas dos perfis Administrador e Gerente. Em HTTP, o navegador se conecta ao hostname da página na porta `3002`. Para trocar a porta, defina `CHATBOT_PORT` no backend e ajuste `VITE_CHATBOT_URL` no frontend. Em HTTPS, encaminhe `/socket.io/` ao serviço do chatbot com suporte a WebSocket ou configure `VITE_CHATBOT_URL` com a origem HTTPS do serviço.
+
+As planilhas do chatbot e os relatórios Excel e PDF do dashboard usam o bucket privado `chatbot_exports` do Supabase Storage. Ao preparar um novo ambiente, crie o bucket como privado e aplique a [migração de acesso ao armazenamento](backend/migrations/20261201_chatbot_exports_privados.sql). O backend entrega um arquivo somente à conta ativa que o gerou e tem acesso a **Documentos Gerados**. Arquivos históricos de outro ambiente exigem recuperar o objeto original no bucket atual com o mesmo nome.
+
+## Hospedagem da apresentação
+
+### Supabase
+
+- A apresentação usa o projeto real do Supabase, que já contém o catálogo. Confira a data do último backup. Os arquivos importantes do Storage precisam de uma cópia separada. [Backups do Supabase](https://supabase.com/docs/guides/platform/backups)
+- Use o projeto separado de homologação para testar cadastros, movimentações, exclusões e leituras que criam registros. Configure contas, produtos e credenciais RFID próprios para os testes.
+- Se for montar outro ambiente de testes, restaure somente a estrutura `public` e aplique as migrações que faltarem. Crie o bucket privado `chatbot_exports` e aplique `20261201_chatbot_exports_privados.sql`, pois a política de `storage` fica fora de um dump de `public`.
+
+### Render
+
+Use o [Blueprint](render.yaml) na raiz do repositório privado. Ele cria dois serviços Web, com uma instância por serviço, Node.js 24 e a mesma `JWT_SECRET` aleatória gerada pelo Render. Ambos respondem em `/health` usando o `PORT` fornecido pela plataforma.
+
+Em cada serviço, informe `SUPABASE_URL` e `SUPABASE_KEY` **do projeto real** para a apresentação. Configure `WEB_ALLOWED_ORIGINS` com a origem HTTPS estável da Vercel nos dois serviços. Se o domínio mudar, atualize essa variável. O cadastro público fica fechado.
+
+O Blueprint usa instâncias gratuitas, sujeitas à suspensão por inatividade. Antes da apresentação, abra `/health` de cada serviço e aguarde `200`. Valide a identificação do IP do cliente pelo proxy com `TRUST_PROXY_HOPS=1` e mantenha uma instância por serviço, pois os limites e a entrega WebSocket dependem da memória do processo. [WebSockets no Render](https://render.com/docs/websocket) · [Limites do Render Free](https://render.com/docs/free)
+
+### Vercel
+
+Defina `web` como **Root Directory**, Vite como framework e Node.js 24 como versão. O [arquivo de configuração](web/vercel.json) usa o lockfile, gera `dist` e trata URLs diretas como `/admin/cadastro-rfid`. Configure `VITE_API_URL` e `VITE_CHATBOT_URL` com as duas origens HTTPS do Render, sem barra final. As variáveis `VITE_*` são públicas. Guarde as chaves do Supabase e o segredo JWT no Render. [Vite na Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+
+No domínio da apresentação, confira login, acesso direto a `/admin/cadastro-rfid`, dashboard e chatbot. Faça os testes que geram documentos ou gravam cadastros, movimentações ou leituras em uma instância conectada à homologação. Para testar RFID, confirme a entrega à conta vinculada e verifique que uma segunda sessão sem vínculo fica sem a leitura.
+
+## Perfis de acesso
+
+| Responsabilidade | Operador | Gerente | Administrador |
+| --- | --- | --- | --- |
+| Consultar estoque, cadastrar etiquetas RFID e revisar os próprios cadastros | Sim | Sim | Sim |
+| Administrar produtos, lotes e locais, transferir pacotes e alterar o status de pacotes e etiquetas | — | Sim | Sim |
+| Consultar painel de gestão, históricos operacionais, relatórios e assistente | — | Sim | Sim |
+| Excluir produtos, lotes, pacotes, etiquetas e alertas do sistema | — | — | Sim |
+| Administrar contas e perfis e acessar a auditoria e a supervisão administrativa | — | — | Sim |
+
+Descartar um envio pendente do leitor faz parte do recebimento. A exclusão de um registro já cadastrado exige Administrador e respeita as validações do registro. A API verifica o perfil atual no banco, inclusive em sessões abertas antes de uma alteração de perfil.
+
+Para habilitar o retorno de pacotes ao estoque com justificativa, aplique a [migração de auditoria](backend/migrations/20261201_auditoria_retorno_estoque.sql) no Supabase antes de atualizar a aplicação. Ela depende das migrações de auditoria e de status transacional do pacote. O retorno registra a movimentação e o evento de auditoria na mesma transação.
+
+O painel **Supervisão administrativa** reúne atividade dos gerentes, operações críticas e falhas de servidor registradas nas rotas auditadas nos últimos 7, 30 ou 90 dias. O estado dos leitores é calculado na hora da consulta a partir da última comunicação registrada.
+
+## Segurança da API e das contas
+
+- Configure `WEB_ALLOWED_ORIGINS` no backend e no chatbot com as origens web exatas, separadas por vírgula. Em produção, os dois serviços exigem origens HTTPS. No desenvolvimento, o padrão aceita `http://localhost:8080` e `http://127.0.0.1:8080`.
+- Use uma `JWT_SECRET` aleatória de pelo menos 32 bytes nos serviços em produção. A API web, o Socket.IO do RFID e o chatbot exigem sessão válida. Cada conexão RFID entra na sala do usuário autenticado.
+- O cadastro público fica fechado em produção por padrão. Nesse modo, o Administrador cria as contas em **Gestão de Usuários**. `PUBLIC_SIGNUP_ENABLED` altera essa regra no backend.
+- Os limites por IP são de 20 tentativas de login em 15 minutos, 5 inscrições por hora e 300 requisições de hardware RFID por minuto. O contador fica em memória numa instância. Valide `TRUST_PROXY_HOPS` na hospedagem antes de abrir o tráfego.
+- Aplique a [migração de segurança da Data API](backend/migrations/20261201_seguranca_data_api.sql) no Supabase. Ela bloqueia o acesso direto dos papéis `anon` e `authenticated` às tabelas e funções do ValiBread e mantém as permissões existentes da conta de serviço.
 
 ---
 
@@ -70,7 +120,11 @@ O comando `npm start` na raiz inicia **simultaneamente**:
 
 ### Como funciona
 
-O backend expõe um endpoint dedicado para receber leituras do hardware físico (ESP32, gateways UHF, etc.) sem exigir JWT — utiliza uma **API Key estática** configurada no `.env`.
+Cada ESP32 usa um ID de equipamento e uma chave aleatória própria. O Supabase guarda o hash da chave e o vínculo do leitor com uma conta ativa. A API verifica a credencial em todas as rotas dos dispositivos, inclusive o heartbeat.
+
+- Na **Leitura avulsa**, o EPC chega por WebSocket à sessão da conta vinculada.
+- No **Leitor de mão**, o envio fica na fila dessa conta até confirmação ou descarte. A fila atualiza por WebSocket e continua consultando a API periodicamente.
+- Mudar o responsável redireciona as leituras futuras. Leituras e envios anteriores preservam o responsável gravado no recebimento.
 
 ### Endpoint de Leitura
 
@@ -78,9 +132,10 @@ O backend expõe um endpoint dedicado para receber leituras do hardware físico 
 POST /api/rfid/leitura
 ```
 
-**Header obrigatório:**
+**Cabeçalhos obrigatórios**
 ```
-X-Api-Key: <valor de RFID_API_KEY no .env>
+X-Reader-Id: <ID deste equipamento>
+X-Api-Key: <chave individual no cabeçalho local deste equipamento>
 ```
 
 **Body JSON:**
@@ -149,22 +204,32 @@ POST /api/rfid/leitor
 
 Valores aceitos para `tipo_operacao`: `"Entrada"` | `"Saída"` | `"Transferência"`
 
-### Variável de ambiente `RFID_API_KEY`
+### Provisionar os leitores
 
-Configure no `backend/.env`:
-```env
-RFID_API_KEY="chave_segura_para_o_hardware_rfid"
-```
+1. Aplique a [migração de leitores privados](backend/migrations/20261201_rfid_dispositivos_privados.sql) no Supabase após as migrações da fila e da validade RFID. Separe um cadastro de equipamento ativo para cada ESP32.
+2. Identifique o ID da conta ativa responsável pelo cadastro. Dentro da pasta `backend`, emita uma chave para cada equipamento.
 
-⚠️ Se `RFID_API_KEY` não estiver definida, o endpoint retorna `503` e todas as leituras de hardware são bloqueadas.
+   ```powershell
+   npm run rfid:credencial -- emitir ID_LEITOR ID_USUARIO avulso
+   npm run rfid:credencial -- emitir ID_LEITOR ID_USUARIO mao
+   ```
 
-Configure a **mesma chave** no firmware do ESP32/leitor:
-```cpp
-// Arduino/ESP32 - exemplo
-const char* apiKey = "chave_segura_para_o_hardware_rfid";
-// Adicione no header da requisição HTTP:
-// httpClient.addHeader("X-Api-Key", apiKey);
-```
+3. Grave cada firmware com o cabeçalho local correspondente. Ao testar, abra **Cadastro RFID** com a conta vinculada ao leitor. Cada execução de `emitir` substitui a chave daquele equipamento. Para bloquear a chave, execute `npm run rfid:credencial -- revogar ID_LEITOR`.
+
+O provisionamento usa as credenciais do backend e grava a chave diretamente no arquivo ignorado pelo Git. Mantenha o utilitário em um ambiente administrativo. A versão nova da API exige os dois cabeçalhos em todas as rotas dos leitores.
+
+Envios e leituras anteriores à migração permanecem no banco. Um rascunho legado sem responsável fica fora da fila. Após verificar sua origem, um administrador com acesso ao SQL Editor pode preencher `id_leitor` e `id_responsavel` no registro específico de `cadastro_rfid_pendente`. O EPC fica reservado até confirmar ou descartar esse envio.
+
+### Configuração local dos leitores
+
+| Leitor | Modelo | Arquivo local ignorado pelo Git |
+| --- | --- | --- |
+| De mão | [valibread_leitor_mao.local.h.example](esp32/valibread_leitor_mao.local.h.example) | `valibread_leitor_mao.local.h` |
+| Avulso | [valibread_demo_auto.local.h.example](esp32/valibread_demo_auto/valibread_demo_auto.local.h.example) | `valibread_demo_auto.local.h` |
+
+Copie o modelo para o nome local indicado e mantenha o cabeçalho junto ao arquivo `.ino` correspondente. Preencha o nome da rede, a senha e o endereço do backend na rede local. O comando de emissão preenche `ID_LEITOR_RFID` e `RFID_API_KEY`. Ao abrir o leitor de mão no Arduino IDE, coloque o `.ino` e o cabeçalho na pasta `valibread_leitor_mao`. Os endereços dos modelos são reservados para documentação.
+
+Os arquivos `.env`, os cabeçalhos `.local.h` e as planilhas geradas pelo chatbot ficam fora do Git. Use valores separados para credenciais de teste e de produção. Se houver exposição, coordene a troca da senha Wi-Fi no roteador e a troca da chave RFID com a atualização dos leitores. Remover um valor do arquivo atual não o revoga.
 
 ### Script SQL — Migração `tipo_operacao`
 

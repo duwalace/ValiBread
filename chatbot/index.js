@@ -13,6 +13,7 @@ import {
   getMenuMovimentacaoProduto,
   getMenuTipoMovimentacao,
   getMenuPerdas,
+  getMenuPerdasPeriodo,
   getErroMessage,
   getSucessoMessage,
   getInfoMessage,
@@ -51,12 +52,12 @@ export class ChatbotSession {
     this.id_usuario = id_usuario;
     this.state = {
       menu: 'principal',
+      produtosDisponiveis: [],
       produtoSelecionado: null,
       tipoMovimentacao: null,
-      dadosUltimaConsulta: null,
-      nomeUltimaConsulta: 'relatorio',
       diasRiscoSelecionado: null, // período selecionado no menu de risco (3, 5 ou 7)
     };
+    this.opcoesAtuais = getMenuPrincipal().options;
   }
 
   setMenu(menu) {
@@ -65,6 +66,7 @@ export class ChatbotSession {
 
   voltarMenuPrincipal() {
     this.state.menu = 'principal';
+    this.state.produtosDisponiveis = [];
     this.state.produtoSelecionado = null;
     this.state.tipoMovimentacao = null;
     this.state.diasRiscoSelecionado = null;
@@ -102,16 +104,20 @@ export class ChatbotSession {
           this.voltarMenuPrincipal();
           result = getMenuPrincipal();
       }
-      return result;
+      if (result.options?.length) this.opcoesAtuais = result.options;
+      return { ...result, options: this.opcoesAtuais };
     } catch (err) {
       console.error('Erro na sessão:', err);
       this.voltarMenuPrincipal();
-      return getErroMessage('Ocorreu um erro interno. Voltando ao menu principal.');
+      this.opcoesAtuais = getMenuPrincipal().options;
+      return {
+        ...getErroMessage('Não foi possível concluir a consulta. Escolha uma opção para tentar novamente.'),
+        options: this.opcoesAtuais,
+      };
     }
   }
 
-  async iniciar() {
-    await getProdutos();
+  iniciar() {
     return getMenuPrincipal();
   }
 
@@ -121,8 +127,9 @@ export class ChatbotSession {
         this.voltarMenuPrincipal();
         return { message: 'Sessão reiniciada.', options: getMenuPrincipal().options };
       case '1':
+        this.state.produtosDisponiveis = await getProdutos();
         this.setMenu('quantidade');
-        return getMenuQuantidade(await getProdutos());
+        return getMenuQuantidade(this.state.produtosDisponiveis);
       case '2':
         this.setMenu('risco');
         return getMenuRisco();
@@ -138,7 +145,7 @@ export class ChatbotSession {
   }
 
   async handleMenuQuantidade(entrada) {
-    const produtos = await getProdutos();
+    const produtos = this.state.produtosDisponiveis;
 
     if (entrada === '0') {
       this.voltarMenuPrincipal();
@@ -150,10 +157,10 @@ export class ChatbotSession {
       if (dados.length === 0) {
         return getInfoMessage('Nenhum produto com estoque ativo encontrado.');
       }
-      const url = await gerarPlanilha(dados, 'quantidade_todos_produtos', 'Quantidade por Produto', this.id_usuario);
+      const exportacao = await gerarPlanilha(dados, 'quantidade_todos_produtos', 'Quantidade por Produto', this.id_usuario);
       return { 
         ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        downloadUrl: url
+        exportacao
       };
     }
 
@@ -188,7 +195,7 @@ export class ChatbotSession {
       if (dados.length === 0) {
         return getInfoMessage(`Nenhum lote em risco nos próximos ${diasParaExportar} dias.`);
       }
-      const url = await gerarPlanilha(
+      const exportacao = await gerarPlanilha(
         dados,
         `risco_vencimento_${diasParaExportar}_dias`,
         `Produtos em Risco (${diasParaExportar} dias)`,
@@ -196,7 +203,7 @@ export class ChatbotSession {
       );
       return { 
         ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        downloadUrl: url
+        exportacao
       };
     }
 
@@ -209,7 +216,7 @@ export class ChatbotSession {
     const dados = await buscarLotesEmRisco(dias);
 
     if (dados.length === 0) {
-      return { message: `ℹ️ Nenhum lote vencendo nos próximos ${dias} dias. ✨`, options: getMenuRisco().options };
+      return { message: `ℹ️ Nenhum lote vencendo nos próximos ${dias} dias. ✨`, options: getMenuRisco(dias).options };
     }
 
     let msg = `⚠️ Lotes Vencendo em até ${dias} dias (${dados.length} lote(s))\n\n`;
@@ -218,7 +225,7 @@ export class ChatbotSession {
       msg += `${flag} ${d.produto} | Lote: ${d.codigo_lote} | Validade: ${d.data_validade} | ${d.dias_restantes} dias restantes\n`;
     });
 
-    return { message: msg.trim(), options: getMenuRisco().options };
+    return { message: msg.trim(), options: getMenuRisco(dias).options };
   }
 
   async handleMenuMovimentacao(entrada) {
@@ -230,10 +237,10 @@ export class ChatbotSession {
     if (entrada === '*') {
       const dados = await resumoEntradasSaidasPorProduto();
       if (dados.length === 0) return getInfoMessage('Nenhuma movimentação registrada.');
-      const url = await gerarPlanilha(dados, 'entradas_saidas_por_produto', 'Entradas e Saídas', this.id_usuario);
+      const exportacao = await gerarPlanilha(dados, 'entradas_saidas_por_produto', 'Entradas e Saídas', this.id_usuario);
       return { 
         ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        downloadUrl: url
+        exportacao
       };
     }
 
@@ -247,15 +254,16 @@ export class ChatbotSession {
     }
 
     if (entrada === '2') {
+      this.state.produtosDisponiveis = await getProdutos();
       this.setMenu('movimentacao_produto');
-      return getMenuMovimentacaoProduto(await getProdutos());
+      return getMenuMovimentacaoProduto(this.state.produtosDisponiveis);
     }
 
     return getErroMessage();
   }
 
   async handleMenuMovimentacaoProduto(entrada) {
-    const produtos = await getProdutos();
+    const produtos = this.state.produtosDisponiveis;
 
     if (entrada === '0') {
       this.setMenu('movimentacao');
@@ -269,6 +277,7 @@ export class ChatbotSession {
 
     const produto = produtos[indice];
     this.state.produtoSelecionado = produto;
+    this.state.tipoMovimentacao = null;
     this.setMenu('movimentacao_tipo');
     return getMenuTipoMovimentacao(produto.nome);
   }
@@ -279,7 +288,7 @@ export class ChatbotSession {
 
     if (entrada === '0') {
       this.setMenu('movimentacao_produto');
-      return getMenuMovimentacaoProduto(await getProdutos());
+      return getMenuMovimentacaoProduto(this.state.produtosDisponiveis);
     }
 
     if (entrada === '*') {
@@ -294,10 +303,10 @@ export class ChatbotSession {
 
       if (dadosFlat.length === 0) return getInfoMessage('Nenhuma movimentação encontrada para este filtro.');
       
-      const url = await gerarPlanilha(dadosFlat, `movimentacao_${produto.nome}_${tipo}`, `${produto.nome} — ${tipo}`, this.id_usuario);
+      const exportacao = await gerarPlanilha(dadosFlat, `movimentacao_${produto.nome}_${tipo}`, `${produto.nome} — ${tipo}`, this.id_usuario);
       return { 
         ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        downloadUrl: url
+        exportacao
       };
     }
 
@@ -348,7 +357,6 @@ export class ChatbotSession {
 
     if (entrada === '2') {
       this.setMenu('perdas_periodo');
-      const { getMenuPerdasPeriodo } = await import('./menuManager.js');
       return getMenuPerdasPeriodo();
     }
 
@@ -366,10 +374,10 @@ export class ChatbotSession {
         mensagem: a.mensagem ?? '-',
         data_perda: new Date(a.data_hora).toLocaleDateString('pt-BR'),
       }));
-      const url = await gerarPlanilha(dadosFlat, 'perdas', 'Perdas', this.id_usuario);
+      const exportacao = await gerarPlanilha(dadosFlat, 'perdas', 'Perdas', this.id_usuario);
       return { 
         ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        downloadUrl: url
+        exportacao
       };
     }
 
@@ -398,7 +406,7 @@ export class ChatbotSession {
 
     if (perdasFiltradas.length === 0) {
       const msgDias = dias ? `nos últimos ${dias} dias` : 'no total';
-      return { message: `ℹ️ Nenhuma perda registrada ${msgDias}. 🎉`, options: (await import('./menuManager.js')).getMenuPerdasPeriodo().options };
+      return { message: `ℹ️ Nenhuma perda registrada ${msgDias}. 🎉`, options: getMenuPerdasPeriodo().options };
     }
 
     const periodoStr = dias ? `Últimos ${dias} dias` : 'Todas';
@@ -414,6 +422,6 @@ export class ChatbotSession {
       msg += `... e mais ${perdasFiltradas.length - 10} pacotes. Exportar a planilha para ver todos.`;
     }
 
-    return { message: msg.trim(), options: (await import('./menuManager.js')).getMenuPerdasPeriodo().options };
+    return { message: msg.trim(), options: getMenuPerdasPeriodo().options };
   }
 }

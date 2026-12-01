@@ -1,0 +1,52 @@
+envVarGroups:
+  - name: valibread-apresentacao
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+
+services:
+  - type: web
+    name: valibread-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: valibread-apresentacao
+      - key: NODE_VERSION
+        value: 24.x
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: WEB_ALLOWED_ORIGINS
+        sync: false
+      - key: PUBLIC_SIGNUP_ENABLED
+        value: "false"
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+
+  - type: web
+    name: valibread-chatbot
+    runtime: node
+    plan: free
+    rootDir: chatbot
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: valibread-apresentacao
+      - key: NODE_VERSION
+        value: 24.x
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: WEB_ALLOWED_ORIGINS
+        sync: false

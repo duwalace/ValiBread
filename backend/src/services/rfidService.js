@@ -42,11 +42,12 @@ const resolverTipoMovimentacao = (leitor) => {
  * 5. Dispara verificações de alerta
  *
  * @param {string} epc - Código EPC da etiqueta RFID
- * @param {number} id_leitor - ID do leitor que captou a leitura
+ * @param {{id: number, responsavel: number}} leitorRfid - Leitor autenticado e seu responsável
  * @param {number|null} rssi - Intensidade do sinal (opcional)
  * @returns {object} Resultado do processamento
  */
-export const processarLeituraRaw = async (epc, id_leitor, rssi = null) => {
+export const processarLeituraRaw = async (epc, leitorRfid, rssi = null) => {
+  const { id: id_leitor, responsavel } = leitorRfid;
   const resultado = {
     leitura_raw: null,
     etiqueta: null,
@@ -56,7 +57,7 @@ export const processarLeituraRaw = async (epc, id_leitor, rssi = null) => {
   };
 
   // 1. Grava leitura bruta (sempre, independente de ter etiqueta cadastrada)
-  resultado.leitura_raw = await inserirLeituraRaw(epc, id_leitor, rssi);
+  resultado.leitura_raw = await inserirLeituraRaw(epc, id_leitor, rssi, responsavel);
 
   // 2. Busca etiqueta pelo EPC
   const etiqueta = await buscarEtiquetaPorEpc(epc);

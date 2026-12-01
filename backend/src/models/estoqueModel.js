@@ -100,6 +100,7 @@ export const atualizarLote = async (id, dados) => {
     .from('lote')
     .update(dados)
     .eq('id_lote', Number(id))
+    .eq('agrupamento_rfid_web', false)
     .select('*, produto ( id_produto, nome, estoque_minimo )')
     .single();
   if (error) throw new Error(`Erro ao atualizar lote: ${error.message}`);
@@ -129,6 +130,9 @@ export const listarPacotes = async (filtros = {}) => {
     .select(`
       id_pacote,
       status,
+      quantidade,
+      setor,
+      local_armazenamento ( id_local, codigo, localizacao, ativo ),
       lote ( id_lote, codigo_lote, data_validade, status, produto ( nome ) ),
       rfid_etiqueta ( id_rfid, epc, status, data_associacao )
     `)
@@ -136,6 +140,9 @@ export const listarPacotes = async (filtros = {}) => {
 
   if (filtros.id_lote) query = query.eq('id_lote', filtros.id_lote);
   if (filtros.status)  query = query.eq('status', filtros.status);
+  if (filtros.id_local) query = query.eq('id_local', filtros.id_local);
+  if (filtros.emArmazenamento) query = query.in('status', ['EM_ESTOQUE', 'SEPARADO']);
+  if (filtros.intervalo) query = query.range(...filtros.intervalo);
 
   const { data, error } = await query;
   if (error) throw new Error(`Erro ao listar pacotes: ${error.message}`);
@@ -152,40 +159,50 @@ export const criarPacote = async (dados) => {
   return data;
 };
 
-export const atualizarPacoteStatus = async (id, status) => {
-  const statusValidos = ['EM_ESTOQUE', 'SEPARADO', 'EXPEDIDO'];
-  if (!statusValidos.includes(status)) {
-    throw new Error(`Status inválido. Valores aceitos: ${statusValidos.join(', ')}`);
+export const atualizarPacoteStatus = async (id, status, id_usuario = null, justificativa) => {
+  const pacoteId = Number(id);
+  if (!Number.isInteger(pacoteId) || pacoteId < 1) {
+    const error = new Error('Identificador de pacote inválido.');
+    error.code = '22023';
+    throw error;
   }
+
+  const retorno = status === 'EM_ESTOQUE';
+  const { error: erroTransacao } = await supabase.rpc(retorno ? 'pacote_retornar_estoque_com_auditoria' : 'pacote_atualizar_status', {
+    p_id_pacote: pacoteId,
+    p_id_usuario: id_usuario ? Number(id_usuario) : null,
+    ...(retorno ? { p_justificativa: justificativa } : { p_novo_status: status }),
+  });
+  if (erroTransacao) throw erroTransacao;
+
   const { data, error } = await supabase
     .from('pacote')
-    .update({ status })
-    .eq('id_pacote', Number(id))
     .select(`
       id_pacote,
       status,
       lote ( id_lote, codigo_lote, data_validade, status, produto ( nome ) ),
       rfid_etiqueta ( id_rfid, epc, status, data_associacao )
     `)
+    .eq('id_pacote', pacoteId)
     .single();
-  if (error) throw new Error(`Erro ao atualizar status do pacote: ${error.message}`);
+  if (error) throw error;
   return data;
 };
 
 export const deletarPacote = async (id) => {
   const pacoteId = Number(id);
+  if (!Number.isInteger(pacoteId) || pacoteId < 1) {
+    const error = new Error('Identificador de pacote inválido.');
+    error.code = '22023';
+    throw error;
+  }
 
-  // Deleta as movimentações associadas
-  const { error: errorMov } = await supabase.from('movimentacao_estoque').delete().eq('id_pacote', pacoteId);
-  if (errorMov) throw new Error(`Erro ao deletar histórico de movimentações: ${errorMov.message}`);
-
-  // Deleta as associações RFID associadas
-  const { error: errorRfid } = await supabase.from('rfid_etiqueta').delete().eq('id_pacote', pacoteId);
-  if (errorRfid) throw new Error(`Erro ao deletar etiqueta RFID associada: ${errorRfid.message}`);
-
-  // Finalmente, deleta o pacote
-  const { error } = await supabase.from('pacote').delete().eq('id_pacote', pacoteId);
-  if (error) throw new Error(`Erro ao deletar pacote: ${error.message}`);
+  // A função transacional impede a exclusão quando existe histórico.
+  // Nenhuma movimentação é apagada para liberar a remoção do pacote.
+  const { error } = await supabase.rpc('pacote_excluir_sem_historico', {
+    p_id_pacote: pacoteId,
+  });
+  if (error) throw error;
 };
 
 // ─────────────────────────────────────────────

@@ -2,6 +2,8 @@ import { listarAlertas, deletarAlerta, criarAlerta } from '../models/estoqueMode
 import { buscarLotesProximosVencimento } from '../models/dashboardModel.js';
 import supabase from '../config/supabase.js';
 
+const diaBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+
 export const listar = async (req, res) => {
   try {
     const { tipo_alerta, id_lote } = req.query;
@@ -32,12 +34,15 @@ export const checarVencimentosDiario = async (req, res) => {
     const lotes = await buscarLotesProximosVencimento(7);
     
     // 2. Busca alertas já gerados hoje para não duplicar
-    const hoje = new Date().toISOString().split('T')[0];
+    const hoje = diaBrasilia.format(new Date());
+    const inicioDia = new Date(`${hoje}T00:00:00-03:00`);
+    const fimDia = new Date(inicioDia.getTime() + 86_400_000);
     const { data: alertasHoje, error } = await supabase
       .from('alerta')
       .select('id_lote')
       .eq('tipo_alerta', 'VENCIMENTO_PROXIMO')
-      .gte('data_hora', `${hoje}T00:00:00.000Z`);
+      .gte('data_hora', inicioDia.toISOString())
+      .lt('data_hora', fimDia.toISOString());
       
     if (error) throw new Error(`Erro ao checar alertas existentes: ${error.message}`);
     
@@ -51,9 +56,7 @@ export const checarVencimentosDiario = async (req, res) => {
       
       if (!lotesComAlertaHoje.includes(lote.id_lote) && temPacotes) {
         // O banco retorna data de validade como string YYYY-MM-DD
-        const dataValidade = new Date(lote.data_validade + 'T00:00:00');
-        const hojeObj = new Date(hoje + 'T00:00:00');
-        const diasRestantes = Math.ceil((dataValidade - hojeObj) / (1000 * 60 * 60 * 24));
+        const diasRestantes = (Date.parse(lote.data_validade) - Date.parse(hoje)) / 86_400_000;
         
         const mensagem = `O lote ${lote.codigo_lote} de ${lote.produto?.nome} vence em ${diasRestantes} dia(s).`;
         await criarAlerta('VENCIMENTO_PROXIMO', mensagem, lote.id_lote);

@@ -25,10 +25,10 @@ export function ExpiryPopup({ isOpen, onClose, alertas, onOpenNotifications }: E
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="w-5 h-5" />
-            ⚠️ Produtos próximos ao vencimento
+            Lotes próximos do vencimento
           </DialogTitle>
           <DialogDescription className="text-foreground">
-            Atenção! Identificamos {alertas.length} produto(s) com vencimento para os próximos 7 dias.
+            {alertas.length === 1 ? "Um lote vence em até 7 dias." : `${alertas.length} lotes vencem em até 7 dias.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -37,17 +37,18 @@ export function ExpiryPopup({ isOpen, onClose, alertas, onOpenNotifications }: E
             {alertas.map((alerta) => {
               // Extrai dias restantes da mensagem: "O lote XYZ de Pao vence em 3 dia(s)."
               const diasMatch = alerta.mensagem.match(/vence em (\d+) dia/);
-              const dias = diasMatch ? parseInt(diasMatch[1], 10) : 7;
+              const dias = diasMatch ? Number(diasMatch[1]) : null;
               
-              const colorClass = dias <= 3 ? 'text-destructive font-bold' : 'text-amber-500 font-semibold';
-              const bgColor = dias <= 3 ? 'bg-destructive/10' : 'bg-amber-500/10';
+              const urgente = dias !== null && dias <= 3;
+              const colorClass = urgente ? 'text-red-300 font-semibold' : 'text-amber-400 font-semibold';
+              const bgColor = urgente ? 'bg-destructive/10' : 'bg-amber-500/10';
 
               return (
                 <div key={alerta.id_alerta} className={`flex items-start gap-3 p-3 rounded-lg border ${bgColor} border-border/50`}>
                   <Clock className={`w-5 h-5 mt-0.5 ${colorClass}`} />
                   <div>
                     <p className="text-sm font-medium text-foreground">{alerta.mensagem}</p>
-                    <p className={`text-xs mt-1 ${colorClass}`}>Faltam {dias} dia(s)</p>
+                    {dias !== null && <p className={`text-xs mt-1 ${colorClass}`}>{dias === 0 ? "Vence hoje" : `Vence em ${dias} ${dias === 1 ? "dia" : "dias"}`}</p>}
                   </div>
                 </div>
               );
@@ -67,7 +68,7 @@ export function ExpiryPopup({ isOpen, onClose, alertas, onOpenNotifications }: E
               onOpenNotifications();
             }}
           >
-            Ir para Notificações
+            Ver alertas
           </Button>
         </DialogFooter>
       </DialogContent>

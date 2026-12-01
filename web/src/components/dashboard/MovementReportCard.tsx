@@ -1,147 +1,50 @@
-import {
-  Bar,
-  BarChart,
-  LabelList,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { useDashboard } from "@/hooks/useDashboard";
-import { useDashboardContext } from "@/contexts/DashboardContext";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { MovimentacaoSemana } from "@/hooks/useDashboard";
 
-// Paleta do design system: --success para entradas, --destructive para saídas
-const COR_ENTRADA = "hsl(142, 60%, 45%)";
-const COR_SAIDA   = "hsl(0, 70%, 50%)";
-const COR_LABEL   = "hsl(30, 10%, 58%)";
-const COR_EIXO    = "hsl(30, 10%, 52%)";
+const series = [
+  { chave: "entradas", nome: "Entradas", cor: "#5bc9ac" },
+  { chave: "saidas", nome: "Saídas", cor: "#f4a46b" },
+] as const;
+const formatar = new Intl.NumberFormat("pt-BR");
 
-const MovementReportCard = () => {
-  const { filtros } = useDashboardContext();
-  const { data, isLoading, isError } = useDashboard(filtros);
-
-  const movimentacaoMes = data?.movimentacaoMes ?? [];
-
-  const maxVal = Math.max(
-    ...movimentacaoMes.flatMap((s) => [s.entradas, s.saidas]),
-    5
-  );
-  const tickStep = maxVal <= 10 ? 2 : maxVal <= 30 ? 5 : maxVal <= 60 ? 10 : 20;
-  const ticks = Array.from(
-    { length: Math.ceil(maxVal / tickStep) + 1 },
-    (_, i) => i * tickStep
-  );
+export default function MovementReportCard({ semanas, filtrado }: { semanas: MovimentacaoSemana[]; filtrado: boolean }) {
+  const temMovimentos = semanas.some(semana => semana.entradas > 0 || semana.saidas > 0);
+  const mes = semanas[0]?.nome.split(" ")[1];
 
   return (
-    <div className="h-full border border-border/50 shadow-sm rounded-xl p-6 bg-card flex flex-col">
-      {/* Cabeçalho + legenda inline */}
-      <div className="flex items-start justify-between mb-4">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">
-            Relatório de Fluxo
-          </p>
-          <h3 className="text-sm font-semibold text-foreground mt-0.5">
-            Movimentação — Mês Atual
-          </h3>
-        </div>
-        <div className="flex items-center gap-4 pt-0.5">
-          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span
-              className="w-2.5 h-2.5 rounded-full inline-block"
-              style={{ background: COR_ENTRADA }}
-            />
-            Entradas
-          </span>
-          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span
-              className="w-2.5 h-2.5 rounded-full inline-block"
-              style={{ background: COR_SAIDA }}
-            />
-            Saídas
-          </span>
-        </div>
-      </div>
-
-      {isLoading && (
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          <span className="text-sm">Carregando...</span>
-        </div>
-      )}
-
-      {isError && (
-        <div className="flex items-center gap-2 text-destructive text-sm">
-          <AlertCircle className="w-4 h-4" />
-          Erro ao carregar movimentações.
-        </div>
-      )}
-
-      {!isLoading && !isError && (
-        <div className="flex-1 min-h-[180px]">
-          {movimentacaoMes.length === 0 ? (
-            <p className="text-sm text-muted-foreground mt-2">
-              Nenhuma movimentação registrada este mês.
-            </p>
-          ) : (
+    <section className="min-w-0 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="titulo-movimentacao">
+      <h2 id="titulo-movimentacao" className="text-lg font-semibold">Movimentação do mês</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{filtrado ? "Registros semanais da seleção" : "Registros semanais de todo o estoque"}{mes ? ` · ${mes}.` : ""}</p>
+      {temMovimentos ? (
+        <>
+          <div className="mt-4 flex flex-wrap gap-4">
+            {series.map(({ chave, nome, cor }) => (
+              <div key={chave} className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span className="h-2.5 w-2.5 rounded-sm" style={{ background: cor }} aria-hidden="true" />
+                {nome} <strong className="font-semibold tabular-nums text-foreground">{formatar.format(semanas.reduce((total, semana) => total + semana[chave], 0))}</strong>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 h-56 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={movimentacaoMes}
-                barGap={4}
-                barCategoryGap="30%"
-                margin={{ top: 22, right: 8, bottom: 4, left: 0 }}
-              >
-                <YAxis
-                  ticks={ticks}
-                  tick={{ fill: COR_EIXO, fontSize: 10 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={26}
-                />
-                <XAxis
-                  dataKey="nome"
-                  tick={{ fill: COR_EIXO, fontSize: 11, fontWeight: 500 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-
-                {/* Barras de Entradas com Data Label */}
-                <Bar
-                  dataKey="entradas"
-                  name="Entradas"
-                  fill={COR_ENTRADA}
-                  radius={[4, 4, 0, 0]}
-                  barSize={22}
-                >
-                  <LabelList
-                    dataKey="entradas"
-                    position="top"
-                    style={{ fill: COR_LABEL, fontSize: 10, fontWeight: 700 }}
-                    formatter={(v: number) => (v > 0 ? v : "")}
-                  />
-                </Bar>
-
-                {/* Barras de Saídas com Data Label */}
-                <Bar
-                  dataKey="saidas"
-                  name="Saídas"
-                  fill={COR_SAIDA}
-                  radius={[4, 4, 0, 0]}
-                  barSize={22}
-                >
-                  <LabelList
-                    dataKey="saidas"
-                    position="top"
-                    style={{ fill: COR_LABEL, fontSize: 10, fontWeight: 700 }}
-                    formatter={(v: number) => (v > 0 ? v : "")}
-                  />
-                </Bar>
+              <BarChart data={semanas} margin={{ top: 10, right: 6, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="4 4" />
+                <XAxis dataKey="nome" tickFormatter={rotulo => rotulo.split(" ")[0]} tickLine={false} axisLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <YAxis allowDecimals={false} width={35} tickLine={false} axisLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <Tooltip cursor={{ fill: "hsl(var(--muted))" }} contentStyle={{ background: "hsl(var(--popover))", borderColor: "hsl(var(--border))", borderRadius: 8 }} />
+                {series.map(({ chave, nome, cor }) => <Bar key={chave} dataKey={chave} name={nome} fill={cor} radius={[4, 4, 0, 0]} maxBarSize={30} isAnimationActive={false} />)}
               </BarChart>
             </ResponsiveContainer>
-          )}
-        </div>
-      )}
-    </div>
+          </div>
+          <details className="mt-2 text-sm">
+            <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Ver valores por semana</summary>
+            <table className="mt-3 w-full text-left">
+              <thead><tr className="text-muted-foreground"><th scope="col">Semana</th><th scope="col">Entradas</th><th scope="col">Saídas</th></tr></thead>
+              <tbody>{semanas.map(semana => <tr key={semana.nome} className="border-t"><th scope="row" className="py-1 font-medium">{semana.nome}</th><td>{semana.entradas}</td><td>{semana.saidas}</td></tr>)}</tbody>
+            </table>
+          </details>
+        </>
+      ) : <p className="mt-5 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">{filtrado ? "Nenhuma entrada ou saída no mês para esta seleção." : "Nenhuma entrada ou saída registrada neste mês."}</p>}
+    </section>
   );
-};
-
-export default MovementReportCard;
+}

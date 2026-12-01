@@ -1,111 +1,119 @@
-import { useEffect, useState } from "react";
-import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { AlertCircle, Boxes, Loader2, MessageCircle, RefreshCw } from "lucide-react";
+import { AppNavbar } from "@/components/layout/AppNavbar";
 import FiltersSection from "@/components/dashboard/FiltersSection";
 import StockOverviewCard from "@/components/dashboard/StockOverviewCard";
 import ExpiryAlertCard from "@/components/dashboard/ExpiryAlertCard";
 import MovementReportCard from "@/components/dashboard/MovementReportCard";
 import InventoryTableCard from "@/components/dashboard/InventoryTableCard";
 import CustomReportsCard from "@/components/dashboard/CustomReportsCard";
-import { DashboardProvider } from "@/contexts/DashboardContext";
-import { MessageCircle } from "lucide-react";
-
+import { DashboardProvider, useDashboardContext } from "@/contexts/DashboardContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { useDashboard } from "@/hooks/useDashboard";
+import { Button } from "@/components/ui/button";
 import { ChatbotWindow } from "@/components/chat/ChatbotWindow";
 import { ExpiryPopup } from "@/components/dashboard/ExpiryPopup";
 import { useExpiryAlerts } from "@/hooks/useExpiryAlerts";
 
-const Index = () => {
-  const [currentTime, setCurrentTime] = useState(new Date());
+const formatarAtualizacao = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo",
+});
+
+function PainelEstoque() {
+  const navigate = useNavigate();
+  const { filtros } = useDashboardContext();
+  const { data, isPending, isError, isFetching, refetch } = useDashboard(filtros);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const { alertas, showPopup, closePopup } = useExpiryAlerts();
 
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <a href="#painel-estoque" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-card focus:p-3">Ir para o conteúdo</a>
+      <AppNavbar variant="global" totalAlertas={data?.totalAlertasRegistrados} />
 
-  const formattedTime = currentTime.toLocaleTimeString("pt-BR");
+      <main id="painel-estoque" className="mx-auto max-w-[1500px] space-y-6 px-4 pb-24 pt-8 sm:px-8 sm:pt-10">
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
+          <div>
+            <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
+              <Boxes className="h-4 w-4" aria-hidden="true" /> ValiBread
+            </p>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Visão geral do estoque</h1>
+            <p className="mt-2 text-base text-muted-foreground">Acompanhe inventário, vencimentos e movimentações.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {data && <span className="text-sm text-muted-foreground">Atualizado em {formatarAtualizacao.format(new Date(data.geradoEm))}</span>}
+            <Button type="button" variant="outline" onClick={() => void refetch()} disabled={isFetching} className="gap-2">
+              <RefreshCw className={isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} aria-hidden="true" />
+              Atualizar
+            </Button>
+          </div>
+        </header>
+
+        <FiltersSection />
+        {isPending && (
+          <div className="flex min-h-44 items-center justify-center gap-3 rounded-xl border bg-card text-sm text-muted-foreground" role="status">
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> Carregando o estoque…
+          </div>
+        )}
+        {isError && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm" role="alert">
+            <AlertCircle className="h-5 w-5 text-red-400" aria-hidden="true" />
+            {data ? "A atualização falhou. Você está vendo a última consulta." : "Não foi possível carregar o estoque."}
+            <Button type="button" variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>Tentar novamente</Button>
+          </div>
+        )}
+        {data && (
+          <>
+            <StockOverviewCard data={data} />
+            <div className="grid gap-5 lg:grid-cols-2">
+              <MovementReportCard semanas={data.movimentacaoMes} filtrado={Object.keys(filtros).length > 0} />
+              <ExpiryAlertCard proximos={data.alertaValidade} vencidos={data.itensVencidos} />
+            </div>
+          </>
+        )}
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+          {data && <InventoryTableCard key={JSON.stringify(filtros)} itens={data.inventarioAtivoFEFO} />}
+          <CustomReportsCard />
+        </div>
+      </main>
+
+      <footer className="border-t border-border py-5 text-center text-sm text-muted-foreground">
+        ValiBread · 3 Irmãos Indústria e Comércio de Pães
+      </footer>
+
+      <Button
+        id="btn-chat-fab"
+        type="button"
+        aria-label={isChatOpen ? "Fechar assistente de estoque" : "Abrir assistente de estoque"}
+        aria-expanded={isChatOpen}
+        onClick={() => setIsChatOpen(aberto => !aberto)}
+        className="fixed bottom-4 right-4 z-50 h-12 gap-2 rounded-full px-4 text-background shadow-lg sm:bottom-6 sm:right-6"
+      >
+        <MessageCircle className="h-5 w-5" aria-hidden="true" />
+        <span className="sr-only sm:not-sr-only">Assistente</span>
+      </Button>
+      <ChatbotWindow isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
+      <ExpiryPopup isOpen={showPopup} onClose={closePopup} alertas={alertas} onOpenNotifications={() => navigate("/admin/alertas")} />
+    </div>
+  );
+}
+
+export default function Index() {
+  const { user, role } = useAuth();
+  if (role === "Operador") return <Navigate to="/admin/cadastro-rfid" replace />;
+  if (role === "Admin" || role === "Gerente") {
+    return <DashboardProvider key={user?.id}><PainelEstoque /></DashboardProvider>;
+  }
 
   return (
-    <DashboardProvider>
-      <div className="min-h-screen bg-background text-foreground">
-        <DashboardHeader 
-          alertas={alertas} 
-          isNotificationsOpen={isNotificationsOpen}
-          setIsNotificationsOpen={setIsNotificationsOpen}
-        />
-        <FiltersSection />
-
-        {/* Bento Grid Layout - Foco no FEFO e fluxo orgânico */}
-        <div className="px-6 py-8 max-w-[1600px] mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 auto-rows-min">
-            
-            {/* Bloco 1: Alertas de Validade (ASSINATURA VISUAL) - Maior destaque */}
-            <div className="lg:col-span-8 lg:row-span-2 flex flex-col">
-              <div className="h-full w-full">
-                <ExpiryAlertCard />
-              </div>
-            </div>
-
-            {/* Bloco 2: Visão Geral - Acesso rápido a números */}
-            <div className="lg:col-span-4 lg:row-span-1 flex flex-col">
-              <div className="h-full w-full">
-                <StockOverviewCard />
-              </div>
-            </div>
-
-            {/* Bloco 3: Movimentações - Fluxo */}
-            <div className="lg:col-span-4 lg:row-span-1 flex flex-col">
-              <div className="h-full w-full">
-                <MovementReportCard />
-              </div>
-            </div>
-
-            {/* Bloco 4: Inventário Ativo - Tabela detalhada larga */}
-            <div className="lg:col-span-8 lg:row-span-2 flex flex-col">
-              <div className="h-full w-full">
-                <InventoryTableCard />
-              </div>
-            </div>
-
-            {/* Bloco 5: Relatórios Personalizados - Utilitário vertical */}
-            <div className="lg:col-span-4 lg:row-span-2 flex flex-col">
-              <div className="h-full w-full">
-                <CustomReportsCard />
-              </div>
-            </div>
-
-          </div>
-        </div>
-
-        {/* Footer */}
-        <footer className="text-center py-4 text-xs text-muted-foreground border-t border-border">
-          © 3IRMÃOS Sistema de gestão de estoque, Time: {formattedTime}
-        </footer>
-      </div>
-
-      {/* Correção 2: Chat FAB — fixo no canto inferior direito */}
-      <button
-        id="btn-chat-fab"
-        aria-label="Abrir assistente de chat"
-        onClick={() => setIsChatOpen(!isChatOpen)}
-        className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-primary shadow-xl flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all duration-150 cursor-pointer"
-      >
-        <MessageCircle className="w-7 h-7 text-primary-foreground" />
-      </button>
-
-      <ChatbotWindow isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
-
-      <ExpiryPopup 
-        isOpen={showPopup} 
-        onClose={closePopup} 
-        alertas={alertas} 
-        onOpenNotifications={() => setIsNotificationsOpen(true)}
-      />
-    </DashboardProvider>
-
-
+    <main className="flex min-h-screen items-center justify-center bg-background p-5">
+      <section className="w-full max-w-lg rounded-2xl border bg-card p-7 sm:p-10">
+        <p className="mb-4 flex items-center gap-2 text-sm font-semibold text-primary"><Boxes className="h-5 w-5" aria-hidden="true" /> ValiBread</p>
+        <h1 className="text-3xl font-semibold tracking-tight">Gestão de estoque RFID</h1>
+        <p className="mt-3 text-base leading-relaxed text-muted-foreground">Entre com sua conta para acessar o estoque, acompanhar vencimentos e consultar relatórios.</p>
+        <Button asChild className="mt-6 text-background"><Link to="/login" state={{ voltarAoPainel: true }}>Entrar no ValiBread</Link></Button>
+      </section>
+    </main>
   );
-};
-
-export default Index;
+}

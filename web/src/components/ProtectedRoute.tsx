@@ -5,9 +5,10 @@ import { useAuth, Role } from "@/contexts/AuthContext";
 interface ProtectedRouteProps {
   children: React.ReactNode;
   requiredRole?: Role;
+  allowedRoles?: Role[];
 }
 
-export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
+export function ProtectedRoute({ children, requiredRole, allowedRoles }: ProtectedRouteProps) {
   const { user, role } = useAuth();
 
   if (!user) {
@@ -15,7 +16,7 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
     return <Navigate to="/login" replace />;
   }
 
-  if (requiredRole && role !== requiredRole) {
+  if ((requiredRole && role !== requiredRole) || (allowedRoles && (!role || !allowedRoles.includes(role)))) {
     // Se o usuário não tiver permissão, redireciona para o dashboard global (única área acessível para todos)
     return <Navigate to="/" replace />;
   }

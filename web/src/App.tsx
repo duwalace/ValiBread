@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "./contexts/AuthContext";
 
-// Public Pages
+// Entrada e autenticação
 import Index from "./pages/Index.tsx";
 import Login from "./pages/Login.tsx";
 import Cadastro from "./pages/Cadastro.tsx";
@@ -19,7 +19,27 @@ import { UsersPage } from "./pages/admin/UsersPage";
 import { DocumentosPage } from "./pages/admin/DocumentosPage";
 import { SettingsPage } from "./pages/admin/SettingsPage";
 import { CadastroEtiquetaPage } from "./pages/admin/CadastroEtiquetaPage";
+import { LotesPage } from "./pages/admin/LotesPage";
+import { EtiquetasRfidPage } from "./pages/admin/EtiquetasRfidPage";
+import { AuditoriaPage } from "./pages/admin/AuditoriaPage";
+import { SupervisaoPage } from "./pages/admin/SupervisaoPage";
+import { AlertasPage } from "./pages/admin/AlertasPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import { useAuth } from "./contexts/AuthContext";
+
+function AdminIndexRoute() {
+  const { role } = useAuth();
+
+  if (role === "Operador") {
+    return <Navigate to="/admin/cadastro-rfid" replace />;
+  }
+
+  return (
+    <ProtectedRoute allowedRoles={["Admin", "Gerente"]}>
+      <DashboardPage />
+    </ProtectedRoute>
+  );
+}
 
 const queryClient = new QueryClient();
 
@@ -36,12 +56,17 @@ const App = () => (
             <Route path="/cadastro" element={<Cadastro />} />
             
             {/* Admin Routes */}
-            <Route path="/admin" element={<ProtectedRoute requiredRole="Admin"><AdminLayout /></ProtectedRoute>}>
-              <Route index element={<DashboardPage />} />
+            <Route path="/admin" element={<ProtectedRoute allowedRoles={["Admin", "Gerente", "Operador"]}><AdminLayout /></ProtectedRoute>}>
+              <Route index element={<AdminIndexRoute />} />
               <Route path="estoque" element={<InventoryPage />} />
               <Route path="cadastro-rfid" element={<CadastroEtiquetaPage />} />
-              <Route path="usuarios" element={<UsersPage />} />
-              <Route path="documentos" element={<DocumentosPage />} />
+              <Route path="lotes" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><LotesPage /></ProtectedRoute>} />
+              <Route path="etiquetas" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><EtiquetasRfidPage /></ProtectedRoute>} />
+              <Route path="usuarios" element={<ProtectedRoute allowedRoles={["Admin"]}><UsersPage /></ProtectedRoute>} />
+              <Route path="auditoria" element={<ProtectedRoute allowedRoles={["Admin"]}><AuditoriaPage /></ProtectedRoute>} />
+              <Route path="supervisao" element={<ProtectedRoute allowedRoles={["Admin"]}><SupervisaoPage /></ProtectedRoute>} />
+              <Route path="alertas" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><AlertasPage /></ProtectedRoute>} />
+              <Route path="documentos" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><DocumentosPage /></ProtectedRoute>} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>
 

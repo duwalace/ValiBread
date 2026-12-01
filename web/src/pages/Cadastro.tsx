@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { usePerfis } from "@/hooks/usePerfis";
+import { useCadastroPublico } from "@/hooks/useCadastroPublico";
 import axios from "axios";
 
 interface FormData {
@@ -13,7 +13,6 @@ interface FormData {
   email: string;
   senha: string;
   confirmarSenha: string;
-  id_perfil: string;
 }
 
 interface FormErros {
@@ -21,20 +20,17 @@ interface FormErros {
   email?: string;
   senha?: string;
   confirmarSenha?: string;
-  id_perfil?: string;
 }
 
 const Cadastro = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { data: perfis = [], isLoading: carregandoPerfis } = usePerfis();
-
+  const { data: cadastroPublico, isPending, isError, refetch } = useCadastroPublico();
   const [form, setForm] = useState<FormData>({
     nome: "",
     email: "",
     senha: "",
     confirmarSenha: "",
-    id_perfil: "",
   });
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [mostrarConfirmar, setMostrarConfirmar] = useState(false);
@@ -67,16 +63,14 @@ const Cadastro = () => {
       novosErros.senha = "Senha é obrigatória.";
     } else if (form.senha.length < 6) {
       novosErros.senha = "A senha deve ter pelo menos 6 caracteres.";
+    } else if (new TextEncoder().encode(form.senha).length > 72) {
+      novosErros.senha = "A senha excede o limite de 72 bytes.";
     }
 
     if (!form.confirmarSenha) {
       novosErros.confirmarSenha = "Confirme sua senha.";
     } else if (form.senha !== form.confirmarSenha) {
       novosErros.confirmarSenha = "As senhas não coincidem.";
-    }
-
-    if (!form.id_perfil) {
-      novosErros.id_perfil = "Selecione um perfil de acesso.";
     }
 
     setErros(novosErros);
@@ -102,7 +96,7 @@ const Cadastro = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validar()) return;
+    if (!cadastroPublico || !validar()) return;
     setCarregando(true);
     try {
       await axios.post(
@@ -111,7 +105,6 @@ const Cadastro = () => {
           nome: form.nome.trim(),
           email: form.email.trim(),
           senha: form.senha,
-          id_perfil: Number(form.id_perfil),
         }
       );
       toast({
@@ -133,6 +126,25 @@ const Cadastro = () => {
       setCarregando(false);
     }
   };
+
+  if (!cadastroPublico) {
+    return (
+      <main className="flex min-h-screen items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-4 rounded-xl border bg-card p-6">
+          <h1 className="text-xl font-semibold">Cadastro no ValiBread</h1>
+          <p className="text-sm text-muted-foreground" role="status">
+            {isPending ? "Verificando a disponibilidade do cadastro…"
+              : isError ? "Não foi possível verificar a disponibilidade do cadastro."
+              : "Solicite sua conta ao Administrador do ValiBread."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild><Link to="/login">Voltar ao login</Link></Button>
+            {isError && <Button variant="outline" onClick={() => void refetch()}>Tentar novamente</Button>}
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4 relative overflow-hidden">
@@ -345,39 +357,9 @@ const Cadastro = () => {
               </div>
             </div>
 
-            {/* Perfil de acesso */}
-            <div className="space-y-1.5">
-              <Label htmlFor="perfil" className="text-sm font-medium text-foreground">
-                Perfil de acesso
-              </Label>
-              <select
-                id="perfil"
-                value={form.id_perfil}
-                onChange={(e) => handleChange("id_perfil", e.target.value)}
-                disabled={carregando || carregandoPerfis}
-                className={`w-full h-9 rounded-md border px-3 text-sm bg-secondary text-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all ${
-                  erros.id_perfil
-                    ? "border-destructive focus:ring-destructive"
-                    : "border-border"
-                }`}
-                aria-describedby={erros.id_perfil ? "perfil-error" : undefined}
-                aria-invalid={!!erros.id_perfil}
-              >
-                <option value="" disabled>
-                  {carregandoPerfis ? "Carregando perfis..." : "Selecione um perfil…"}
-                </option>
-                {perfis.map((p) => (
-                  <option key={p.id_perfil} value={String(p.id_perfil)}>
-                    {p.nome}
-                  </option>
-                ))}
-              </select>
-              {erros.id_perfil && (
-                <p id="perfil-error" className="text-xs text-destructive">
-                  {erros.id_perfil}
-                </p>
-              )}
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Novas contas recebem automaticamente o perfil Operador. O acesso a outros perfis é concedido por um administrador.
+            </p>
 
             {/* Botão de cadastrar */}
             <Button

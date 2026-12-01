@@ -12,6 +12,9 @@
 
 import supabase from './db.js';
 
+const diaBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const DIA_MS = 86_400_000;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // UTILITÁRIOS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -20,12 +23,11 @@ import supabase from './db.js';
  * Retorna a data de hoje (YYYY-MM-DD) e N dias no futuro no mesmo formato.
  */
 function intervaloData(diasFuturos) {
-  const hoje = new Date();
-  const limite = new Date();
-  limite.setDate(hoje.getDate() + diasFuturos);
+  const hojeISO = diaBrasilia.format(new Date());
+  const limite = new Date(Date.parse(hojeISO) + diasFuturos * DIA_MS);
   return {
-    hojeISO: hoje.toISOString().split('T')[0],
-    limiteISO: limite.toISOString().split('T')[0],
+    hojeISO,
+    limiteISO: limite.toISOString().slice(0, 10),
   };
 }
 
@@ -53,35 +55,12 @@ export const listarProdutos = async () => {
  * @returns {{ total: number, em_estoque: number, separado: number }}
  */
 export const contarPacotesPorProduto = async (idProduto) => {
-  const hojeISO = new Date().toISOString().split('T')[0];
-
-  // Busca lotes válidos do produto (não vencidos)
-  const { data: lotes, error: erroLotes } = await supabase
-    .from('lote')
-    .select('id_lote')
-    .eq('id_produto', idProduto)
-    .gte('data_validade', hojeISO);
-  if (erroLotes) throw new Error(`Erro ao buscar lotes: ${erroLotes.message}`);
-
-  if (!lotes || lotes.length === 0) {
-    return { total: 0, em_estoque: 0, separado: 0 };
-  }
-
-  const idLotes = lotes.map((l) => l.id_lote);
-
-  // Conta pacotes por status para esses lotes
-  const [resEM, resSEP] = await Promise.all([
-    supabase
-      .from('pacote')
-      .select('*', { count: 'exact', head: true })
-      .in('id_lote', idLotes)
-      .eq('status', 'EM_ESTOQUE'),
-    supabase
-      .from('pacote')
-      .select('*', { count: 'exact', head: true })
-      .in('id_lote', idLotes)
-      .eq('status', 'SEPARADO'),
-  ]);
+  const [resEM, resSEP] = await Promise.all(['EM_ESTOQUE', 'SEPARADO'].map(status =>
+    supabase.from('pacote')
+      .select('id_pacote, lote!inner(id_produto)', { count: 'exact', head: true })
+      .eq('lote.id_produto', idProduto)
+      .eq('status', status)
+  ));
 
   if (resEM.error) throw new Error(`Erro ao contar EM_ESTOQUE: ${resEM.error.message}`);
   if (resSEP.error) throw new Error(`Erro ao contar SEPARADO: ${resSEP.error.message}`);
@@ -156,10 +135,7 @@ export const buscarLotesEmRisco = async (dias) => {
     const pacotesAtivos = (lote.pacote ?? []).filter((p) =>
       ['EM_ESTOQUE', 'SEPARADO'].includes(p.status)
     );
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-    const validade = new Date(lote.data_validade + 'T00:00:00');
-    const diasRestantes = Math.ceil((validade - hoje) / (1000 * 60 * 60 * 24));
+    const diasRestantes = (Date.parse(lote.data_validade) - Date.parse(hojeISO)) / DIA_MS;
 
     return {
       id_lote: lote.id_lote,
@@ -194,17 +170,14 @@ export const buscarRiscoAgrupadoPorFaixa = async () => {
 
   if (error) throw new Error(`Erro ao buscar risco agrupado: ${error.message}`);
 
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-
   const grupos = { 3: [], 5: [], 7: [] };
 
   for (const lote of data) {
-    const validade = new Date(lote.data_validade + 'T00:00:00');
-    const diasRestantes = Math.ceil((validade - hoje) / (1000 * 60 * 60 * 24));
+    const diasRestantes = (Date.parse(lote.data_validade) - Date.parse(hojeISO)) / DIA_MS;
     const pacotesAtivos = (lote.pacote ?? []).filter((p) =>
       ['EM_ESTOQUE', 'SEPARADO'].includes(p.status)
     ).length;
+    if (!pacotesAtivos) continue;
 
     const item = {
       id_lote: lote.id_lote,
@@ -353,7 +326,7 @@ export const resumoEntradasSaidasPorProduto = async () => {
  * A data da perda é considerada a data de validade do lote.
  */
 export const buscarPerdas = async () => {
-  const hojeISO = new Date().toISOString().split('T')[0];
+  const hojeISO = diaBrasilia.format(new Date());
 
   const { data, error } = await supabase
     .from('lote')

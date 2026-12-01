@@ -1,34 +1,21 @@
 import exceljs from 'exceljs';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import jwt from 'jsonwebtoken';
-import { buscarRelatorioMovimentacaoSecure } from '../models/dashboardModel.js';
-import { getTenantSupabase } from '../config/supabaseTenant.js';
+import { randomUUID } from 'node:crypto';
+import { buscarRelatorioCompleto } from '../models/dashboardModel.js';
 import supabase from '../config/supabase.js';
 
-const formatarDataHora = (dataStr) => {
-  if (!dataStr) return "";
-  const d = new Date(dataStr);
-  return d.toLocaleString('pt-BR');
-};
+const dataHoraBrasilia = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  timeZone: 'America/Sao_Paulo',
+});
 
-/**
- * Gera um relatório personalizado em EXCEL ou PDF.
- *
- * Consulta movimentações + perdas via buscarRelatorioCompleto, respeitando
- * os filtros de tipo e período. Ambas as fontes (movimentacao_estoque e alerta)
- * são incluídas de acordo com o tipo selecionado:
- *   - 'TODOS'        → movimentações + perdas
- *   - 'Perda'        → apenas perdas
- *   - outro tipo     → apenas movimentações do tipo especificado
- */
-export const gerarRelatorioPersonalizado = async (filtros, userToken, formato) => {
-  // Consulta com o JWT do usuário para que as políticas RLS do Supabase sejam aplicadas.
-  const tenantSupabase = getTenantSupabase(userToken);
-  const dadosBrutos = await buscarRelatorioMovimentacaoSecure(filtros, tenantSupabase);
+export const gerarRelatorioPersonalizado = async (filtros, idUsuario, formato) => {
+  const dadosBrutos = await buscarRelatorioCompleto(filtros);
 
   const dados = dadosBrutos.map(item => [
-    formatarDataHora(item.data_hora),
+    item.data_hora ? dataHoraBrasilia.format(new Date(item.data_hora)) : '',
     item.tipo_movimentacao,
     item.pacote?.lote?.produto?.nome || 'Desconhecido',
     item.pacote?.lote?.codigo_lote  || 'N/A',
@@ -71,7 +58,7 @@ export const gerarRelatorioPersonalizado = async (filtros, userToken, formato) =
     });
 
     const buffer = await workbook.xlsx.writeBuffer();
-    await registrarExport(buffer, 'EXCEL', userToken, tipoLabel);
+    await registrarExport(buffer, 'EXCEL', idUsuario, tipoLabel);
     return buffer;
   }
 
@@ -113,48 +100,41 @@ export const gerarRelatorioPersonalizado = async (filtros, userToken, formato) =
     });
 
     const buffer = Buffer.from(doc.output('arraybuffer'));
-    await registrarExport(buffer, 'PDF', userToken, tipoLabel);
+    await registrarExport(buffer, 'PDF', idUsuario, tipoLabel);
     return buffer;
   }
 
   throw new Error(`Formato ${formato} não suportado.`);
 };
 
-const registrarExport = async (buffer, formato, userToken, tipo) => {
+const registrarExport = async (buffer, formato, idUsuario, tipo) => {
   try {
-    const payload = jwt.decode(userToken);
-    const id_usuario = payload?.id_usuario;
-
-    if (!id_usuario) return;
-
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
     const nomeSeguro = tipo.replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const fileName = `Dashboard_${nomeSeguro}_${timestamp}.${formato === 'EXCEL' ? 'xlsx' : 'pdf'}`;
+    const fileName = `Dashboard_${nomeSeguro}_${randomUUID()}.${formato === 'EXCEL' ? 'xlsx' : 'pdf'}`;
     const contentType = formato === 'EXCEL'
       ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       : 'application/pdf';
 
-    const { error: uploadError } = await supabase.storage
-      .from('chatbot_exports')
-      .upload(fileName, buffer, {
-        contentType,
-        upsert: true,
-      });
+    const bucket = supabase.storage.from('chatbot_exports');
+    const { error: uploadError } = await bucket.upload(fileName, buffer, {
+      contentType,
+      cacheControl: '0',
+    });
 
     if (uploadError) {
       console.error('Erro ao fazer upload para o Supabase no dashboard:', uploadError);
       return;
     }
 
-    const { data: urlData } = supabase.storage
-      .from('chatbot_exports')
-      .getPublicUrl(fileName);
-
-    await supabase.from('chatbot_export').insert([{
-      id_usuario,
+    const { error } = await supabase.from('chatbot_export').insert([{
+      id_usuario: idUsuario,
       nome_arquivo: fileName,
-      url_arquivo: urlData.publicUrl,
+      url_arquivo: `storage://chatbot_exports/${fileName}`,
     }]);
+    if (error) {
+      if (error.code) await bucket.remove([fileName]);
+      console.error('[Dashboard] Falha ao registrar a exportação:', error.code ?? 'sem conexão');
+    }
 
   } catch (error) {
     console.error('Erro ao registrar export do dashboard:', error);
