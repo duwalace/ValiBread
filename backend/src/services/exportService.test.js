@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import exceljs from 'exceljs';
 import { gerarRelatorioPersonalizado } from './exportService.js';
 import { buscarRelatorioCompleto } from '../models/dashboardModel.js';
 
@@ -75,5 +76,22 @@ describe('exportação de relatórios', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it('mostra a quantidade de cada pacote e o total de unidades no Excel', async () => {
+    buscarRelatorioCompleto.mockResolvedValue([
+      { ...linhas[0], pacote: { ...linhas[0].pacote, quantidade: 12 } },
+      { ...linhas[0], pacote: { ...linhas[0].pacote, quantidade: 0 } },
+    ]);
+
+    const buffer = await gerarRelatorioPersonalizado(filtros, 123, 'EXCEL');
+    const planilha = new exceljs.Workbook();
+    await planilha.xlsx.load(buffer);
+    const aba = planilha.getWorksheet('Relatório');
+
+    expect(aba.getRow(1).values.slice(1)).toEqual(['Data/Hora', 'Tipo', 'Produto', 'Lote', 'Quantidade']);
+    expect(aba.getCell('E2').value).toBe(12);
+    expect(aba.getCell('E3').value).toBe('—');
+    expect(aba.getRow(4).values.slice(4)).toEqual(['Total de unidades', 12]);
   });
 });

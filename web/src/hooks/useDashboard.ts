@@ -30,6 +30,7 @@ export interface ItemInventario {
   tagRfid: string;
   nome: string;
   lote: string;
+  quantidade: number | null;
   dataFabricacao: string;
   dataValidade: string;
   diasRestantes: number | null;

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { DataCadastroRfid } from "./DataCadastroRfid";
+import { DataCadastroRfid, fabricacaoOpcionalValida } from "./DataCadastroRfid";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -28,6 +28,7 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
   const queryClient = useQueryClient();
   const [localEscolhido, setLocalEscolhido] = useState<string | null>(null);
   const [validade, setValidade] = useState("");
+  const [fabricacao, setFabricacao] = useState("");
   const prazo = envio.produto?.prazo_validade_dias;
   const loteLocalFixo = envio.id_local != null;
   const localDoLeitor = envio.local_armazenamento;
@@ -38,7 +39,8 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
   const localValido = loteLocalFixo
     ? localDoLeitor?.ativo === true
     : locais.some((item) => String(item.id_local) === local);
-  const validadeValida = /^\d{4}-\d{2}-\d{2}$/.test(validade) && !validade.startsWith("0000-");
+  const validadeValida = /^\d{4}-\d{2}-\d{2}$/.test(validade) && !validade.startsWith("0000-")
+    && (!!prazo || fabricacaoOpcionalValida(fabricacao, validade));
 
   const acao = useMutation({
     mutationFn: async (tipo: "confirmar" | "descartar") => {
@@ -48,7 +50,7 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
       }
       return confirmarCadastroLeitor(envio.id, {
         id_local: envio.id_local ?? Number(local),
-        ...(prazo ? { data_fabricacao: validade } : { data_validade: validade }),
+        ...(prazo ? { data_fabricacao: validade } : { data_validade: validade, ...(fabricacao ? { data_fabricacao: fabricacao } : {}) }),
       });
     },
     onSuccess: (resultado) => {
@@ -106,7 +108,8 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
           </Select>
           {!local && locais.length > 0 && <p className="text-xs text-muted-foreground">Escolha o local que corresponde ao setor enviado.</p>}
         </div>}
-        <DataCadastroRfid id="data-leitor" prazo={prazo} data={validade} onChange={setValidade} disabled={acao.isPending} />
+        <DataCadastroRfid id="data-leitor" prazo={prazo} data={validade} onChange={setValidade}
+          fabricacao={fabricacao} onFabricacaoChange={setFabricacao} disabled={acao.isPending} />
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={!localValido || !validadeValida || acao.isPending}>

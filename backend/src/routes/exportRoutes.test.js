@@ -127,8 +127,9 @@ describe('relatórios de movimentações', () => {
     const workbook = new exceljs.Workbook();
     await workbook.xlsx.load(excel.body);
     const planilha = workbook.getWorksheet('Relatório');
-    expect(planilha.rowCount).toBe(2);
-    expect(planilha.getRow(2).values.slice(2)).toEqual(['Perda', 'Pão integral', 'LT-7']);
+    // Cabeçalho, a perda e a linha de total de unidades.
+    expect(planilha.rowCount).toBe(3);
+    expect(planilha.getRow(2).values.slice(2, 5)).toEqual(['Perda', 'Pão integral', 'LT-7']);
     expect(pacotes.in).toHaveBeenCalledWith('status', ['EM_ESTOQUE', 'SEPARADO']);
     expect(pacotes.lte).toHaveBeenCalledWith('lote.data_validade', periodo.dataFim);
     expect(supabase.from).not.toHaveBeenCalledWith('movimentacao_estoque');

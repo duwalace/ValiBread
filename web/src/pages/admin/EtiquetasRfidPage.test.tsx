@@ -19,6 +19,7 @@ beforeEach(() => {
   vi.mocked(fetchEtiquetasRfid).mockResolvedValue([
     etiqueta("04A1F00B", "ATIVO", "EM_ESTOQUE", 1),
     etiqueta("B3591A14", "INATIVO", "EXCLUIDO", 2),
+    etiqueta("13DDC12F", "INATIVO", "EXPEDIDO", 3),
   ]);
 });
 
@@ -32,7 +33,8 @@ it("esconde a etiqueta do pacote excluído da lista normal, igual ao estoque", a
   renderizar();
   expect(await screen.findByText("04A1F00B")).toBeVisible();
   expect(screen.queryByText("B3591A14")).toBeNull();
-  expect(screen.getByText("Exibindo 1 de 2 etiqueta(s).", { exact: false })).toBeVisible();
+  expect(screen.queryByText("13DDC12F")).toBeNull();
+  expect(screen.getByText("Exibindo 1 de 3 etiqueta(s).", { exact: false })).toBeVisible();
 });
 
 it("mostra a etiqueta do pacote excluído no filtro próprio, com o status travado", async () => {
@@ -48,4 +50,18 @@ it("mostra a etiqueta do pacote excluído no filtro próprio, com o status trava
   expect(within(linha).getByRole("combobox")).toBeDisabled();
   expect(within(linha).getByRole("button", { name: "Remover etiqueta B3591A14" })).toBeEnabled();
   expect(screen.getByText(/Se o Administrador restaurar o pacote/)).toBeVisible();
+});
+
+it("guarda a etiqueta de pacote expedido em um filtro de histórico, sem permitir reativar", async () => {
+  renderizar();
+  await screen.findByText("04A1F00B");
+  Element.prototype.scrollIntoView ??= vi.fn();
+  Element.prototype.hasPointerCapture ??= vi.fn(() => false);
+  Element.prototype.releasePointerCapture ??= vi.fn();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Filtrar por status" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("option", { name: /Pacote expedido \(1\)/ }));
+  const linha = (await screen.findByText("13DDC12F")).closest("tr")!;
+  expect(within(linha).getByText("Pacote expedido")).toBeVisible();
+  expect(within(linha).getByRole("combobox")).toBeDisabled();
+  expect(screen.queryByText("04A1F00B")).toBeNull();
 });

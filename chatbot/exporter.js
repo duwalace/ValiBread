@@ -122,7 +122,7 @@ async function gerarPlanilha(dados, titulo) {
   // ── Rodapé com data/hora de geração ─────────────────────────────────────
   const linhaRodape = sheet.rowCount + 2;
   sheet.getCell(`A${linhaRodape}`).value =
-    `Gerado em: ${new Date().toLocaleString('pt-BR')} | Total de registros: ${dados.length}`;
+    `Gerado em: ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} | Total de registros: ${dados.length}`;
   sheet.getCell(`A${linhaRodape}`).font = { italic: true, color: { argb: 'FF888888' }, size: 9 };
 
   return workbook.xlsx.writeBuffer();

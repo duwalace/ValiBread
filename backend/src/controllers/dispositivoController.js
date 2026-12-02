@@ -109,6 +109,10 @@ export const consultar = async (req, res) => {
 
     const uso = await dispositivoService.buscarUsoAtivo(req.leitorRfid.id);
     registrarContextoUso(res, uso);
+    // Pacote excluído saiu do estoque: nenhum modo do leitor o apresenta como produto.
+    if (operacao === 'leitura' && pacote.status === 'EXCLUIDO') {
+      return recusar(res, 409, 'JA_EXCLUIDO', 'Este pacote foi excluído.');
+    }
     if (operacao !== 'leitura') {
       if (!uso) {
         return recusar(res, 403, 'SEM_ASSOCIACAO', 'Associe este leitor a um funcionário na página Leitores RFID.');

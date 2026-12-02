@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AlertCircle, Boxes, Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboard } from "@/hooks/useDashboard";
 import { Button } from "@/components/ui/button";
 import { ChatbotWindow } from "@/components/chat/ChatbotWindow";
+import { acordarAssistente } from "@/lib/assistente";
 import { ExpiryPopup } from "@/components/dashboard/ExpiryPopup";
 import { useExpiryAlerts } from "@/hooks/useExpiryAlerts";
 
@@ -26,6 +27,8 @@ function PainelEstoque() {
   const { data, isPending, isError, isFetching, refetch } = useDashboard(filtros);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const { alertas, showPopup, closePopup } = useExpiryAlerts();
+  // Começa a acordar o assistente enquanto o painel carrega, para o chat abrir mais rápido.
+  useEffect(() => acordarAssistente(), []);
 
   return (
     <div className="min-h-screen bg-background text-foreground">

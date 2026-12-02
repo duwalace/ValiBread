@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { CadastroLeitorPanel, chaveFilaLeitor } from "./CadastroLeitorPanel";
-import { DataCadastroRfid } from "./DataCadastroRfid";
+import { DataCadastroRfid, fabricacaoOpcionalValida } from "./DataCadastroRfid";
 import { UsoLeitorPanel } from "./UsoLeitorPanel";
 import { SituacaoEtiquetaPanel } from "./SituacaoEtiquetaPanel";
 import {
@@ -134,11 +134,12 @@ export function CadastroEtiquetaPage() {
   const [localId, setLocalId] = useState("");
   const [quantidade, setQuantidade] = useState("");
   const [validade, setValidade] = useState("");
+  const [fabricacao, setFabricacao] = useState("");
   // Uma nova etiqueta só substitui a atual se o formulário de cadastro não estiver em uso.
   const formularioEmUsoRef = useRef(false);
   useEffect(() => {
-    formularioEmUsoRef.current = !!(produtoId || localId || quantidade || validade);
-  }, [produtoId, localId, quantidade, validade]);
+    formularioEmUsoRef.current = !!(produtoId || localId || quantidade || validade || fabricacao);
+  }, [produtoId, localId, quantidade, validade, fabricacao]);
 
   // Situação real da etiqueta (cadastro, pacote e envio pendente) consultada no servidor.
   const epcConsulta = leituraAtual && !simulacaoAtiva ? leituraAtual.epc : null;
@@ -195,6 +196,7 @@ export function CadastroEtiquetaPage() {
     setLocalId("");
     setQuantidade("");
     setValidade("");
+    setFabricacao("");
   }, []);
 
   // Mantém a captura avulsa ativa enquanto o operador revisa a fila do leitor de mão.
@@ -384,7 +386,7 @@ export function CadastroEtiquetaPage() {
     !!leituraAtual && !simulacaoAtiva && novaTag && !mutation.isPending
     && produtos.some((produto) => String(produto.id_produto) === produtoId)
     && locais.some((local) => String(local.id_local) === localId)
-    && quantidadeValida && validadeValida;
+    && quantidadeValida && validadeValida && (!!prazo || fabricacaoOpcionalValida(fabricacao, validade));
 
   const handleConfirmar = () => {
     if (!leituraAtual || !podeConfirmar || cadastroEmAndamentoRef.current) return;
@@ -394,7 +396,7 @@ export function CadastroEtiquetaPage() {
       id_produto: Number(produtoId),
       id_local: Number(localId),
       quantidade: quantidadeNumerica,
-      ...(prazo ? { data_fabricacao: validade } : { data_validade: validade }),
+      ...(prazo ? { data_fabricacao: validade } : { data_validade: validade, ...(fabricacao ? { data_fabricacao: fabricacao } : {}) }),
     });
   };
 
@@ -655,7 +657,7 @@ export function CadastroEtiquetaPage() {
                     </Button>
                   </div>
                 ) : (
-                  <Select value={produtoId} onValueChange={(id) => { setProdutoId(id); setValidade(""); }} disabled={isLoadingProdutos || produtos.length === 0 || mutation.isPending}>
+                  <Select value={produtoId} onValueChange={(id) => { setProdutoId(id); setValidade(""); setFabricacao(""); }} disabled={isLoadingProdutos || produtos.length === 0 || mutation.isPending}>
                     <SelectTrigger id="select-produto" className="bg-input border-border">
                       {isLoadingProdutos
                         ? <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" />Carregando produtos...</span>
@@ -704,7 +706,8 @@ export function CadastroEtiquetaPage() {
                   <Label htmlFor="quantidade-rfid">Quantidade de unidades</Label>
                   <Input id="quantidade-rfid" type="number" inputMode="numeric" min={1} max={2147483647} step={1} required value={quantidade} disabled={mutation.isPending} onChange={(event) => setQuantidade(event.target.value)} />
                 </div>
-                <DataCadastroRfid id="data-rfid" prazo={prazo} data={validade} onChange={setValidade} disabled={mutation.isPending} />
+                <DataCadastroRfid id="data-rfid" prazo={prazo} data={validade} onChange={setValidade}
+                  fabricacao={fabricacao} onFabricacaoChange={setFabricacao} disabled={mutation.isPending} />
               </div>
 
 

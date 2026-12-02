@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { baixarDocumento, type ReferenciaDocumento } from "@/lib/documentos";
+import { acordarAssistente, chatbotUrl } from "@/lib/assistente";
 
 interface Option {
   key: string;
@@ -50,16 +51,9 @@ const errorMessages: Record<ChatErrorCode, string> = {
 };
 
 const RESPONSE_TIMEOUT_MS = 30_000;
-
-function chatbotUrl() {
-  const configuredUrl = import.meta.env.VITE_CHATBOT_URL?.trim();
-  if (configuredUrl) return configuredUrl;
-  if (window.location.protocol === "https:") return window.location.origin;
-
-  const url = new URL(window.location.origin);
-  url.port = "3002";
-  return url.origin;
-}
+// No plano gratuito do Render, o serviço dorme sem uso e leva de 20 s a 1 min para acordar.
+const CONEXAO_TIMEOUT_MS = 75_000;
+const AVISO_INICIANDO_MS = 4_000;
 
 function ChatConversation() {
   const download = useMutation({
@@ -71,6 +65,7 @@ function ChatConversation() {
   const [status, setStatus] = useState<ChatStatus>("connecting");
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [iniciando, setIniciando] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const latestMessageRef = useRef<HTMLDivElement>(null);
@@ -85,17 +80,22 @@ function ChatConversation() {
       return;
     }
 
+    acordarAssistente();
     const socket = io(chatbotUrl(), {
       auth: { token },
       autoConnect: false,
       reconnection: false,
-      timeout: 8_000,
+      // Antes era 8 s: o chat desistia enquanto o serviço ainda acordava.
+      timeout: CONEXAO_TIMEOUT_MS - 5_000,
     });
     socketRef.current = socket;
     let accessDenied = false;
 
+    const avisoIniciando = window.setTimeout(() => setIniciando(true), AVISO_INICIANDO_MS);
     const clearWait = () => {
       window.clearTimeout(timeoutRef.current);
+      window.clearTimeout(avisoIniciando);
+      setIniciando(false);
       pendingRef.current = false;
     };
     const showError = (message: string, nextStatus: ChatStatus) => {
@@ -121,7 +121,7 @@ function ChatConversation() {
     socket.on("connect_error", (error: ConnectionError) => {
       const code = error.data?.codigo;
       accessDenied = code === "sessao_invalida" || code === "sem_permissao";
-      showError(code ? errorMessages[code] : "Não foi possível conectar ao assistente.", accessDenied ? "denied" : "offline");
+      showError(code ? errorMessages[code] : "Não foi possível conectar ao assistente. Tente reconectar.", accessDenied ? "denied" : "offline");
       socket.disconnect();
     });
     socket.on("bot_error", ({ codigo }: ChatError) => {
@@ -138,8 +138,8 @@ function ChatConversation() {
 
     timeoutRef.current = window.setTimeout(() => {
       socket.disconnect();
-      showError("O assistente demorou para conectar.", "offline");
-    }, RESPONSE_TIMEOUT_MS);
+      showError("O assistente demorou para conectar. Tente reconectar em instantes.", "offline");
+    }, CONEXAO_TIMEOUT_MS);
     socket.connect();
 
     return () => {
@@ -244,7 +244,9 @@ function ChatConversation() {
 
         {(status === "connecting" || status === "waiting") && (
           <p role="status" className="mt-3 text-sm text-muted-foreground">
-            {status === "connecting" ? "Conectando ao assistente…" : "Aguardando resposta…"}
+            {status === "waiting" ? "Aguardando resposta…"
+              : iniciando ? "O assistente estava em espera e está iniciando. Isso pode levar até 1 minuto…"
+              : "Conectando ao assistente…"}
           </p>
         )}
         {notice && (

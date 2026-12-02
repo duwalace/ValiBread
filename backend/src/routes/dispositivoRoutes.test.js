@@ -122,6 +122,14 @@ describe('Leitor RFID com LCD', () => {
     expect(resposta.body).toMatchObject({ id_rfid: pacoteEmEstoque.data.id_rfid, id_pacote: pacoteEmEstoque.data.pacote.id_pacote });
   });
 
+  it('no modo Leitura, um pacote excluído não aparece como produto', async () => {
+    consulta.maybeSingle.mockResolvedValue({ data: { ...pacoteEmEstoque.data, status: 'INATIVO', pacote: { ...pacoteEmEstoque.data.pacote, status: 'EXCLUIDO' } } });
+    const resposta = await requisitar('/consultar').send({ epc: selecao.epc, operacao: 'leitura' });
+    expect(resposta.status).toBe(409);
+    expect(resposta.body.codigo).toBe('JA_EXCLUIDO');
+    expect(resposta.body.produto).toBeUndefined();
+  });
+
   it('a etiqueta lida em qualquer modo aparece na Leitura Avulsa de quem está com o leitor', async () => {
     consulta.maybeSingle.mockResolvedValue(pacoteEmEstoque);
     uso.maybeSingle.mockResolvedValue(associacao('Operador'));

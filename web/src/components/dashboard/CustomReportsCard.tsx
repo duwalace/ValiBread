@@ -20,6 +20,7 @@ interface Movimentacao {
   tipo_movimentacao: string;
   data_hora: string;
   pacote?: {
+    quantidade?: number | null;
     lote?: {
       codigo_lote: string;
       produto?: { nome: string };
@@ -29,6 +30,7 @@ interface Movimentacao {
 
 interface PreviewData {
   total: number;
+  totalUnidades?: number;
   resumo: Record<string, number>;
   movimentacoes: Movimentacao[];
 }
@@ -43,6 +45,10 @@ const obterPeriodoAtual = () => {
   const hoje = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
   return { dataInicio: hoje.slice(0, 7) + "-01", dataFim: hoje };
 };
+
+// Pacotes antigos ficaram com 0 no banco: sem quantidade informada.
+const formatarQuantidade = (quantidade?: number | null) =>
+  quantidade != null && quantidade > 0 ? `${quantidade.toLocaleString("pt-BR")} un.` : "—";
 
 const formatarDataHora = (valor: string) => {
   const data = new Date(valor);
@@ -234,6 +240,9 @@ const CustomReportsCard = () => {
         <div className="overflow-hidden rounded-lg border border-border text-xs">
           <p role="status" className="border-b border-border bg-muted/50 px-3 py-2 text-sm font-medium">
             {preview.total.toLocaleString("pt-BR")} {preview.total === 1 ? "movimentação" : "movimentações"}
+            {preview.totalUnidades != null && preview.total > 0 && (
+              <span className="font-normal text-muted-foreground"> · {preview.totalUnidades.toLocaleString("pt-BR")} unidades</span>
+            )}
           </p>
 
           {preview.total === 0 ? (
@@ -255,6 +264,7 @@ const CustomReportsCard = () => {
                     <tr>
                       <th scope="col" className="px-3 py-2 font-medium">Tipo e data</th>
                       <th scope="col" className="px-3 py-2 font-medium">Produto / lote</th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">Qtd.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -271,6 +281,9 @@ const CustomReportsCard = () => {
                           {movimentacao.pacote?.lote?.codigo_lote && (
                             <div className="text-muted-foreground">{movimentacao.pacote.lote.codigo_lote}</div>
                           )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                          {formatarQuantidade(movimentacao.pacote?.quantidade)}
                         </td>
                       </tr>
                     ))}

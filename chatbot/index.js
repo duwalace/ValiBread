@@ -35,6 +35,15 @@ import {
 
 import { gerarExportacao } from './exporter.js';
 
+// movimentacao_estoque.data_hora é gravado em UTC sem fuso. O servidor (Render) roda em UTC,
+// então é preciso marcar o valor como UTC e formatar no horário de Brasília.
+const dataHoraBrasilia = (valor) => {
+  if (!valor) return '-';
+  const texto = String(valor);
+  const data = new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(texto) ? texto : `${texto}Z`);
+  return Number.isNaN(data.getTime()) ? '-' : data.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+};
+
 let produtosCached = null;
 let produtosCacheTimestamp = null;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
@@ -317,7 +326,7 @@ export class ChatbotSession {
         produto: m.pacote?.lote?.produto?.nome ?? produto.nome,
         lote: m.pacote?.lote?.codigo_lote ?? '-',
         tipo: m.tipo_movimentacao,
-        data_hora: new Date(m.data_hora).toLocaleString('pt-BR'),
+        data_hora: dataHoraBrasilia(m.data_hora),
       }));
 
       if (dadosFlat.length === 0) return getInfoMessage('Nenhuma movimentação encontrada para este filtro.');
@@ -336,7 +345,7 @@ export class ChatbotSession {
       msg = `ℹ️ Nenhuma movimentação encontrada.`;
     } else {
       dados.slice(0, 10).forEach((m) => {
-        msg += `${new Date(m.data_hora).toLocaleString('pt-BR')} | Lote: ${m.pacote?.lote?.codigo_lote ?? '-'} | ${m.tipo_movimentacao}\n`;
+        msg += `${dataHoraBrasilia(m.data_hora)} | Lote: ${m.pacote?.lote?.codigo_lote ?? '-'} | ${m.tipo_movimentacao}\n`;
       });
       if (dados.length > 10) {
         msg += `... e mais ${dados.length - 10} registros. Use [*] para exportar tudo.`;

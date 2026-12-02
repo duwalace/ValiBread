@@ -45,7 +45,10 @@ export const previsualizar = async (req, res) => {
 
     // Resumo contado sobre o resultado COMPLETO
     const resumo = { 'Entrada': 0, 'Saída': 0, 'Transferência': 0, 'Perda': 0 };
+    let totalUnidades = 0;
     todos.forEach((m) => {
+      const quantidade = m.pacote?.quantidade;
+      if (Number.isInteger(quantidade) && quantidade > 0) totalUnidades += quantidade;
       const t = m.tipo_movimentacao;
       if (t in resumo) {
         resumo[t]++;
@@ -56,6 +59,7 @@ export const previsualizar = async (req, res) => {
 
     return res.status(200).json({
       total: todos.length,
+      totalUnidades,
       resumo,
       movimentacoes: amostra,
     });

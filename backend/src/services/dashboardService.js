@@ -58,7 +58,10 @@ export const obterDadosDashboard = async (filtros) => {
       tagRfid: etiquetas.find(etiqueta => etiqueta.status === 'ATIVO')?.epc ?? etiquetas[0]?.epc ?? '',
       nome: lote.produto.nome,
       lote: lote.codigo_lote,
-      dataFabricacao: formatarData(lote.data_fabricacao),
+      // Pacotes antigos ficaram com 0 (valor padrão da coluna): sem quantidade informada.
+      quantidade: Number.isInteger(pacote.quantidade) && pacote.quantidade > 0 ? pacote.quantidade : null,
+      // A fabricação exata fica no pacote; o lote guarda a do primeiro pacote.
+      dataFabricacao: formatarData(pacote.data_fabricacao ?? lote.data_fabricacao),
       dataValidade: formatarData(lote.data_validade),
       diasRestantes: dias,
       status: dias === null ? 'Sem validade' : dias + ' dias',

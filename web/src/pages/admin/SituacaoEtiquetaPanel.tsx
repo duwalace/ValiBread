@@ -81,6 +81,7 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
       recarregar();
       void queryClient.invalidateQueries({ queryKey: ["pacotes"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["movimentacoes"] });
       void queryClient.invalidateQueries({ queryKey: ["etiquetas-rfid"] });
       void queryClient.invalidateQueries({ queryKey: ["locais", "historico"] });
     },
@@ -119,8 +120,21 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
   const etiquetaAtiva = situacao.etiqueta?.status === "ATIVO";
   const local = [pacote.local_armazenamento?.codigo, pacote.local_armazenamento?.localizacao ?? pacote.setor].filter(Boolean).join(" — ");
 
+  const excluido = pacote.status === "EXCLUIDO";
+
   return (
     <div className="space-y-4">
+      {excluido ? (
+        // Pacote excluído não é mais um produto do estoque: a leitura não o apresenta como tal.
+        <div className="space-y-1 rounded-lg border border-border bg-muted/40 p-4 text-sm" role="status">
+          <p className="font-medium">Nenhum produto em estoque com esta etiqueta.</p>
+          <p className="text-muted-foreground">
+            O pacote #{pacote.id_pacote} ({pacote.lote?.produto?.nome ?? "produto"}) foi excluído
+            {pacote.excluido_em ? ` em ${new Date(pacote.excluido_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.
+            {role === "Admin" ? " Você pode restaurá-lo, se a exclusão foi um engano." : " Só o Administrador pode restaurar."}
+          </p>
+        </div>
+      ) : (
       <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
         <Campo rotulo="Produto" valor={pacote.lote?.produto?.nome ?? "—"} />
         <Campo rotulo="Pacote" valor={`#${pacote.id_pacote}`} />
@@ -131,8 +145,8 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
           <Badge variant="outline" className={classeSituacao[pacote.status] ?? ""}>{rotuloSituacao[pacote.status] ?? pacote.status}</Badge>
         } />
         <Campo rotulo="Etiqueta" valor={rotuloEtiqueta[situacao.etiqueta?.status ?? ""] ?? "—"} />
-        {pacote.excluido_em && <Campo rotulo="Excluído em" valor={new Date(pacote.excluido_em).toLocaleString("pt-BR")} />}
       </dl>
+      )}
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Operações da etiqueta">
         {emEstoque && etiquetaAtiva && (
@@ -152,7 +166,6 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
         )}
       </div>
       {pacote.status === "EXPEDIDO" && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Clock className="h-4 w-4" aria-hidden="true" />Este pacote já saiu do estoque.</p>}
-      {pacote.status === "EXCLUIDO" && role !== "Admin" && <p className="text-sm text-muted-foreground">Pacote excluído. Só o Administrador pode restaurar.</p>}
       {situacao.pode_cadastrar && (
         <p className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
           Este era o último produto desta etiqueta. Ela está livre: cadastre um produto novo abaixo.

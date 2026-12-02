@@ -11,6 +11,10 @@ const dataHoraBrasilia = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
 });
 
+// Pacotes antigos ficaram com quantidade 0 (valor padrão da coluna): sem quantidade informada.
+const quantidadeDoPacote = (pacote) =>
+  Number.isInteger(pacote?.quantidade) && pacote.quantidade > 0 ? pacote.quantidade : null;
+
 export const gerarRelatorioPersonalizado = async (filtros, idUsuario, formato) => {
   const dadosBrutos = await buscarRelatorioCompleto(filtros);
 
@@ -19,9 +23,11 @@ export const gerarRelatorioPersonalizado = async (filtros, idUsuario, formato) =
     item.tipo_movimentacao,
     item.pacote?.lote?.produto?.nome || 'Desconhecido',
     item.pacote?.lote?.codigo_lote  || 'N/A',
+    quantidadeDoPacote(item.pacote),
   ]);
 
-  const colunas = ['Data/Hora', 'Tipo', 'Produto', 'Lote'];
+  const colunas = ['Data/Hora', 'Tipo', 'Produto', 'Lote', 'Quantidade'];
+  const totalUnidades = dados.reduce((total, linha) => total + (linha[4] ?? 0), 0);
   const tipoLabel = filtros.tipo || 'TODOS';
   const titulo = `Relatório de Movimentações (${tipoLabel})`;
 
@@ -40,7 +46,8 @@ export const gerarRelatorioPersonalizado = async (filtros, idUsuario, formato) =
     headerRow.alignment = { horizontal: 'center' };
 
     dados.forEach(linha => {
-      const row = worksheet.addRow(linha);
+      const row = worksheet.addRow([...linha.slice(0, 4), linha[4] ?? '—']);
+      row.getCell(5).alignment = { horizontal: 'right' };
       // Destaca linhas de perda em vermelho claro
       if (linha[1] === 'Perda') {
         row.eachCell(cell => {
@@ -56,6 +63,9 @@ export const gerarRelatorioPersonalizado = async (filtros, idUsuario, formato) =
     worksheet.columns.forEach(column => {
       column.width = 22;
     });
+    const totalRow = worksheet.addRow(['', '', '', 'Total de unidades', totalUnidades]);
+    totalRow.font = { bold: true };
+    totalRow.getCell(5).alignment = { horizontal: 'right' };
 
     const buffer = await workbook.xlsx.writeBuffer();
     await registrarExport(buffer, 'EXCEL', idUsuario, tipoLabel);
@@ -76,7 +86,11 @@ export const gerarRelatorioPersonalizado = async (filtros, idUsuario, formato) =
     autoTable(doc, {
       startY: 28,
       head: [colunas],
-      body: dados,
+      body: dados.map(linha => [...linha.slice(0, 4), linha[4] != null ? `${linha[4].toLocaleString('pt-BR')} un.` : '—']),
+      foot: [['', '', '', 'Total de unidades', `${totalUnidades.toLocaleString('pt-BR')} un.`]],
+      showFoot: 'lastPage',
+      footStyles: { fillColor: [245, 240, 235], textColor: [40, 40, 40], fontStyle: 'bold', halign: 'right' },
+      columnStyles: { 4: { halign: 'right' } },
       theme: 'grid',
       headStyles: {
         fillColor: [230, 138, 0], // Âmbar

@@ -9,7 +9,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Loader2, RefreshCw, Filter, X, Search, Package, TrendingUp, TrendingDown, History, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
+import { Plus, Trash2, Loader2, RefreshCw, Filter, X, Search, Package, TrendingUp, TrendingDown, History, ArrowUp, ArrowDown, ArrowRightLeft, RotateCcw } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { RoleBasedRender } from "@/components/RoleBasedRender";
 import { Badge } from "@/components/ui/badge";
@@ -25,11 +25,12 @@ import {
   fetchLocais,
   transferirPacote,
   type Movimentacao,
-  type TipoMovimentacao,
+  type TipoEventoHistorico,
   type Pacote,
   type PacoteStatus,
 } from "@/lib/adminService";
 import { toast } from "sonner";
+import { formatarDataHora, formatarDia } from "@/lib/datas";
 import {
   Dialog,
   DialogContent,
@@ -180,7 +181,7 @@ export function InventoryPage() {
   const { data: movimentacoes, isLoading: isLoadingMovs, refetch: refetchMovs } = useQuery({
     queryKey: ['movimentacoes', histTipo, histDataInicio, histDataFim],
     queryFn: () => fetchMovimentacoes({
-      tipo: histTipo !== "ALL" ? histTipo as TipoMovimentacao : undefined,
+      tipo: histTipo !== "ALL" ? histTipo as TipoEventoHistorico : undefined,
       data_inicio: histDataInicio || undefined,
       data_fim: histDataFim || undefined,
     }),
@@ -809,6 +810,8 @@ export function InventoryPage() {
                   <SelectItem value="Entrada">Entrada</SelectItem>
                   <SelectItem value="Saída">Saída</SelectItem>
                   <SelectItem value="Transferência">Transferência</SelectItem>
+                  <SelectItem value="Exclusão">Exclusão</SelectItem>
+                  <SelectItem value="Restauração">Restauração</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -839,6 +842,7 @@ export function InventoryPage() {
                   <TableHead className="font-medium">Tipo</TableHead>
                   <TableHead className="font-medium">Pacote</TableHead>
                   <TableHead className="font-medium">Produto / Lote</TableHead>
+                  <TableHead className="font-medium">Fabricação</TableHead>
                   <TableHead className="font-medium">Data / Hora</TableHead>
                   <TableHead className="font-medium">Usuário</TableHead>
                 </TableRow>
@@ -846,21 +850,23 @@ export function InventoryPage() {
               <TableBody>
                 {isLoadingMovs ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center">
+                    <TableCell colSpan={6} className="h-24 text-center">
                       <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary" />
                     </TableCell>
                   </TableRow>
                 ) : !movimentacoes || movimentacoes.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
                       Nenhuma movimentação encontrada para os filtros selecionados.
                     </TableCell>
                   </TableRow>
                 ) : (
                   movimentacoes.map((mov) => {
                     const tipo = mov.tipo_movimentacao;
-                    const tipoColor = tipo === 'Entrada' ? 'text-emerald-500' : tipo === 'Saída' ? 'text-rose-500' : 'text-sky-500';
-                    const TipoIcon = tipo === 'Entrada' ? TrendingUp : tipo === 'Saída' ? TrendingDown : ArrowRightLeft;
+                    const tipoColor = tipo === 'Entrada' ? 'text-emerald-500' : tipo === 'Saída' ? 'text-rose-500'
+                      : tipo === 'Exclusão' ? 'text-destructive' : tipo === 'Restauração' ? 'text-amber-500' : 'text-sky-500';
+                    const TipoIcon = tipo === 'Entrada' ? TrendingUp : tipo === 'Saída' ? TrendingDown
+                      : tipo === 'Exclusão' ? Trash2 : tipo === 'Restauração' ? RotateCcw : ArrowRightLeft;
                     return (
                       <TableRow key={mov.id_movimentacao} className="border-border hover:bg-secondary/30 transition-colors">
                         <TableCell>
@@ -877,7 +883,10 @@ export function InventoryPage() {
                           </div>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                          {new Date(mov.data_hora).toLocaleString('pt-BR')}
+                          {formatarDia(mov.pacote?.data_fabricacao ?? mov.pacote?.lote?.data_fabricacao)}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
+                          {formatarDataHora(mov.data_hora)}
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-col">

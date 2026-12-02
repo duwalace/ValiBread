@@ -161,6 +161,25 @@ it("confirma a data e preserva o lote/local escolhido no leitor", async () => {
   }));
 });
 
+it("produto sem prazo envia a validade e a fabricação informada", async () => {
+  vi.mocked(fetchCadastrosLeitor).mockResolvedValue([{
+    ...envioLegado, id_leitor: 2, setor: null, lote: null, id_local: local.id_local, local_armazenamento: local,
+    produto: { nome: "Bolo", prazo_validade_dias: null },
+  }]);
+  renderizarPagina();
+
+  fireEvent.click(await screen.findByRole("button", { name: /Leitor #2 · Lote\/local LT-07/ }));
+  fireEvent.change(screen.getByLabelText("Data de validade"), { target: { value: "2099-12-10" } });
+  fireEvent.change(screen.getByLabelText("Data de fabricação (opcional)"), { target: { value: "2026-11-28" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar cadastro" }));
+
+  await waitFor(() => expect(confirmarCadastroLeitor).toHaveBeenCalledWith(envioLegado.id, {
+    id_local: local.id_local,
+    data_validade: "2099-12-10",
+    data_fabricacao: "2026-11-28",
+  }));
+});
+
 it("impede a confirmação de um lote/local desativado e mantém o descarte disponível", async () => {
   vi.mocked(fetchCadastrosLeitor).mockResolvedValue([{
     ...envioLegado, lote: null, id_local: local.id_local, local_armazenamento: { ...local, ativo: false },
@@ -252,6 +271,9 @@ it("o Administrador restaura um pacote excluído", async () => {
   await receberEtiqueta();
 
   expect(screen.queryByRole("button", { name: /Registrar saída/ })).toBeNull();
+  // A leitura não apresenta o pacote excluído como produto do estoque.
+  expect(await screen.findByText("Nenhum produto em estoque com esta etiqueta.")).toBeVisible();
+  expect(screen.queryByText("Quantidade")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: /Restaurar pacote/ }));
   fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Excluído por engano" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));

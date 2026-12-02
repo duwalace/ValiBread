@@ -68,15 +68,18 @@ export function EtiquetasRfidPage() {
     onError: (error: any) => toast.error(error.response?.data?.erro || "Não foi possível excluir a etiqueta."),
   });
 
-  // Etiqueta de pacote excluído fica inativa e presa a ele (para a restauração). Igual ao estoque,
-  // ela sai da lista normal e aparece no filtro "Pacote excluído".
+  // A lista normal mostra só etiquetas de pacotes no estoque, igual ao inventário.
+  // Uma etiqueta reutilizada guarda uma linha por pacote antigo: as de pacotes excluídos ou
+  // expedidos ficam em filtros próprios, como histórico.
   const doPacoteExcluido = (etiqueta: EtiquetaRfid) => etiqueta.pacote?.status === "EXCLUIDO";
+  const doPacoteExpedido = (etiqueta: EtiquetaRfid) => etiqueta.pacote?.status === "EXPEDIDO";
+  const saiuDoEstoque = (etiqueta: EtiquetaRfid) => doPacoteExcluido(etiqueta) || doPacoteExpedido(etiqueta);
   const filtradas = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return etiquetas.filter((etiqueta) => {
-      const correspondeStatus = filtroStatus === "PACOTE_EXCLUIDO"
-        ? doPacoteExcluido(etiqueta)
-        : !doPacoteExcluido(etiqueta) && (filtroStatus === "TODOS" || etiqueta.status === filtroStatus);
+      const correspondeStatus = filtroStatus === "PACOTE_EXCLUIDO" ? doPacoteExcluido(etiqueta)
+        : filtroStatus === "PACOTE_EXPEDIDO" ? doPacoteExpedido(etiqueta)
+        : !saiuDoEstoque(etiqueta) && (filtroStatus === "TODOS" || etiqueta.status === filtroStatus);
       const texto = [
         etiqueta.epc,
         etiqueta.pacote?.id_pacote,
@@ -88,13 +91,14 @@ export function EtiquetasRfidPage() {
   }, [etiquetas, busca, filtroStatus]);
 
   const totais = useMemo(() => {
-    const emUso = etiquetas.filter((item) => !doPacoteExcluido(item));
+    const emUso = etiquetas.filter((item) => !saiuDoEstoque(item));
     return {
       total: emUso.length,
       ativas: emUso.filter((item) => item.status === "ATIVO").length,
       inativas: emUso.filter((item) => item.status === "INATIVO").length,
       extraviadas: emUso.filter((item) => item.status === "EXTRAVIADO").length,
-      deExcluidos: etiquetas.length - emUso.length,
+      deExcluidos: etiquetas.filter(doPacoteExcluido).length,
+      deExpedidos: etiquetas.filter(doPacoteExpedido).length,
     };
   }, [etiquetas]);
 
@@ -158,6 +162,7 @@ export function EtiquetasRfidPage() {
             <SelectItem value="INATIVO">Inativas</SelectItem>
             <SelectItem value="EXTRAVIADO">Extraviadas</SelectItem>
             <SelectItem value="PACOTE_EXCLUIDO">Pacote excluído ({totais.deExcluidos})</SelectItem>
+            <SelectItem value="PACOTE_EXPEDIDO">Pacote expedido ({totais.deExpedidos})</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -165,6 +170,13 @@ export function EtiquetasRfidPage() {
         <p className="rounded-lg border border-border bg-secondary/20 px-4 py-3 text-sm text-muted-foreground" role="status">
           Estas etiquetas ficaram inativas porque o pacote foi excluído. Se o Administrador restaurar o pacote, a etiqueta volta a funcionar.
           Para usar a etiqueta física em outro produto, remova-a aqui: o pacote, se restaurado depois, volta sem etiqueta.
+        </p>
+      )}
+
+      {filtroStatus === "PACOTE_EXPEDIDO" && (
+        <p className="rounded-lg border border-border bg-secondary/20 px-4 py-3 text-sm text-muted-foreground" role="status">
+          Estas etiquetas eram de pacotes que já saíram do estoque e ficam aqui só como histórico.
+          A etiqueta física pode receber um produto novo pelo Cadastro RFID.
         </p>
       )}
 
@@ -202,16 +214,18 @@ export function EtiquetasRfidPage() {
                   <td className="px-4 py-3">
                     <Badge variant="outline" className={STATUS_CLASS[etiqueta.status] ?? ""}>{STATUS_LABEL[etiqueta.status] ?? etiqueta.status}</Badge>
                     {doPacoteExcluido(etiqueta) && <span className="mt-1 block text-xs text-muted-foreground">Pacote excluído</span>}
+                    {doPacoteExpedido(etiqueta) && <span className="mt-1 block text-xs text-muted-foreground">Pacote expedido</span>}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
                       <Select
                         value={etiqueta.status}
                         onValueChange={(status) => statusMutation.mutate({ id: etiqueta.id_rfid, status: status as "ATIVO" | "INATIVO" | "EXTRAVIADO" })}
-                        disabled={statusMutation.isPending || deleteMutation.isPending || doPacoteExcluido(etiqueta)}
+                        disabled={statusMutation.isPending || deleteMutation.isPending || saiuDoEstoque(etiqueta)}
                       >
                         <SelectTrigger className="h-8 w-[130px] text-xs"
-                          title={doPacoteExcluido(etiqueta) ? "Restaure o pacote para reativar a etiqueta" : undefined}><SelectValue /></SelectTrigger>
+                          title={doPacoteExcluido(etiqueta) ? "Restaure o pacote para reativar a etiqueta"
+                            : doPacoteExpedido(etiqueta) ? "O pacote já saiu do estoque" : undefined}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="ATIVO">Ativa</SelectItem>
                           <SelectItem value="INATIVO">Inativa</SelectItem>

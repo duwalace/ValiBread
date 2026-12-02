@@ -53,6 +53,8 @@ export const buscarLotesProximosVencimento = async (dias = 7) => {
 const selecionarPacote = (filtros) => `
   id_pacote,
   status,
+  quantidade,
+  data_fabricacao,
   lote!inner ( codigo_lote, data_fabricacao, data_validade, produto!inner ( nome ) ),
   rfid_etiqueta${filtros.tagRfid ? '!inner' : ''} ( epc, status )
 `;
@@ -186,6 +188,7 @@ const consultarMovimentacoesRelatorio = ({ tipo, dataInicio, dataFim }) =>
         data_hora,
         pacote (
           id_pacote,
+          quantidade,
           rfid_etiqueta ( epc, status ),
           lote ( codigo_lote, produto ( nome ) )
         )
@@ -207,6 +210,7 @@ const consultarPerdasRelatorio = ({ dataInicio, dataFim }) =>
       .from('pacote')
       .select(`
         id_pacote,
+        quantidade,
         lote!inner ( id_lote, codigo_lote, data_validade, produto ( nome ) )
       `)
       .in('status', ['EM_ESTOQUE', 'SEPARADO'])

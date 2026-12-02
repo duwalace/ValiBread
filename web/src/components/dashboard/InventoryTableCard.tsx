@@ -49,7 +49,7 @@ export default function InventoryTableCard({ itens }: { itens: ItemInventario[] 
         <div>
           <h2 id="titulo-inventario" className="text-lg font-semibold">Inventário ativo</h2>
           <p className="mt-1 text-sm text-muted-foreground">Vencimentos mais próximos primeiro por padrão (FEFO)</p>
-          {itens.length > 0 && <p className="mt-1 text-xs text-muted-foreground md:hidden">Deslize a tabela para ver lote, RFID e datas.</p>}
+          {itens.length > 0 && <p className="mt-1 text-xs text-muted-foreground md:hidden">Deslize a tabela para ver quantidade, lote, RFID e datas.</p>}
         </div>
         {itens.length > 0 && (
           <div className="relative">
@@ -65,7 +65,7 @@ export default function InventoryTableCard({ itens }: { itens: ItemInventario[] 
           <div role="region" aria-label="Tabela do inventário ativo" tabIndex={0} className="overflow-x-auto border-t focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <table className="w-full text-left text-sm">
               <thead className="bg-muted/50 text-muted-foreground">
-                <tr>{["Produto", "Situação", "Lote", "Etiqueta RFID", "Fabricação", "Validade"].map(rotulo => <th key={rotulo} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{rotulo}</th>)}</tr>
+                <tr>{["Produto", "Quantidade", "Situação", "Lote", "Etiqueta RFID", "Fabricação", "Validade"].map(rotulo => <th key={rotulo} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{rotulo}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {ordenados.slice(inicio, inicio + POR_PAGINA).map(item => {
@@ -73,6 +73,9 @@ export default function InventoryTableCard({ itens }: { itens: ItemInventario[] 
                   return (
                     <tr key={item.idPacote} className="hover:bg-muted/50">
                       <th scope="row" className="min-w-36 px-4 py-3 font-medium">{item.nome}</th>
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                        {item.quantidade != null ? `${item.quantidade.toLocaleString("pt-BR")} un.` : "—"}
+                      </td>
                       <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${situacao.classe}`}>{situacao.texto}</span></td>
                       <td className="whitespace-nowrap px-4 py-3">{item.lote || "—"}</td>
                       <td className="max-w-48 break-all px-4 py-3 font-mono text-muted-foreground">{item.tagRfid || "—"}</td>

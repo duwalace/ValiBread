@@ -68,3 +68,21 @@ it("descarta uma prévia pendente ao alterar o período", async () => {
   await act(async () => responder({ total: 2, resumo: {}, movimentacoes: [] }));
   expect(screen.queryByText("2 movimentações")).toBeNull();
 });
+
+it("mostra a quantidade de cada pacote e o total de unidades na prévia", async () => {
+  requisicao.mockResolvedValue({ data: {
+    total: 2, totalUnidades: 12, resumo: { Entrada: 2 },
+    movimentacoes: [
+      { id_movimentacao: 1, tipo_movimentacao: "Entrada", data_hora: "2025-04-10T13:00:00Z", pacote: { quantidade: 12, lote: { codigo_lote: "L1", produto: { nome: "Pão" } } } },
+      { id_movimentacao: 2, tipo_movimentacao: "Entrada", data_hora: "2025-04-11T13:00:00Z", pacote: { quantidade: 0, lote: { codigo_lote: "L2", produto: { nome: "Bolo" } } } },
+    ],
+  } });
+
+  render(<CustomReportsCard />);
+  preencherPeriodo();
+  fireEvent.click(screen.getByRole("button", { name: "Gerar prévia" }));
+
+  expect(await screen.findByText("12 un.")).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "Qtd." })).toBeVisible();
+  expect(screen.getByText(/12 unidades/)).toBeVisible();
+});

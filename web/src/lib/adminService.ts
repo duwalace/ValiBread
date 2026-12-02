@@ -167,18 +167,23 @@ export interface Usuario {
 }
 
 export type TipoMovimentacao = 'Entrada' | 'Saída' | 'Transferência';
+/** Exclusão e restauração de pacote aparecem no histórico, mas não são movimentações de estoque. */
+export type TipoEventoHistorico = TipoMovimentacao | 'Exclusão' | 'Restauração';
 
 export interface Movimentacao {
-  id_movimentacao: number;
-  tipo_movimentacao: TipoMovimentacao;
+  /** Número para movimentações; "evento-N" para exclusões e restaurações. */
+  id_movimentacao: number | string;
+  tipo_movimentacao: TipoEventoHistorico;
   data_hora: string;
   id_pacote: number;
   id_usuario: number | null;
   pacote?: {
     id_pacote: number;
-    status: PacoteStatus;
+    status: PacoteStatus | null;
+    data_fabricacao?: string | null;
     lote?: {
       codigo_lote: string;
+      data_fabricacao?: string | null;
       produto?: { nome: string };
     };
   };
@@ -291,7 +296,7 @@ export const changePassword = async ({ id, senhaAtual, novaSenha }: { id: number
 
 // --- Movimentação Services ---
 export interface MovimentacaoFiltros {
-  tipo?: TipoMovimentacao;
+  tipo?: TipoEventoHistorico;
   data_inicio?: string;
   data_fim?: string;
   id_produto?: number;
@@ -461,8 +466,9 @@ export const fetchPacotesDoLocal = async (
  * Cadastra uma nova etiqueta RFID de forma atômica:
  * cria pacote + associa etiqueta + registra movimentação de Entrada.
  */
+/** Produto com prazo: só a fabricação. Sem prazo: validade e, se informada, a fabricação. */
 type DataCadastroRfid = { data_fabricacao: string; data_validade?: never } |
-  { data_validade: string; data_fabricacao?: never };
+  { data_validade: string; data_fabricacao?: string };
 
 export const cadastrarEtiquetaRfid = async (dados: {
   epc: string;
