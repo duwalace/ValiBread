@@ -72,7 +72,7 @@ export const registrarSinalLeitor = async (id) => {
 export const listarEtiquetas = async (filtros = {}) => {
   let query = supabase
     .from('rfid_etiqueta')
-    .select('*, pacote ( id_pacote, lote ( codigo_lote, produto ( nome ) ) )')
+    .select('*, pacote ( id_pacote, status, lote ( codigo_lote, produto ( nome ) ) )')
     .order('data_associacao', { ascending: false });
 
   if (filtros.status) query = query.eq('status', filtros.status);

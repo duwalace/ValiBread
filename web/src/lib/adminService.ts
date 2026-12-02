@@ -9,6 +9,7 @@ export interface EtiquetaRfid {
   id_pacote?: number;
   pacote?: {
     id_pacote: number;
+    status?: PacoteStatus;
     lote?: { codigo_lote?: string; produto?: { nome?: string } };
   } | null;
 }
