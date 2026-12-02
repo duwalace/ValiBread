@@ -4,7 +4,7 @@ import { PERFIS_RFID } from '../services/acessoRfid.js';
 import { listar as listarEtiquetas, associar, atualizarStatus, excluirEtiqueta } from '../controllers/etiquetaController.js';
 import {
   listar as listarLeitores, buscar as buscarLeitor, criar as criarLeitor, atualizar as atualizarLeitor, atualizarStatusLeitor,
-  listarGestao as listarLeitoresGestao, emitirCredencial, revogarCredencial, definirPermissaoExclusao,
+  listarGestao as listarLeitoresGestao, emitirCredencial, revogarCredencial, definirPermissaoExclusao, excluirLeitor,
 } from '../controllers/leitorController.js';
 import { listar as listarMovimentacoes, registrar as registrarMovimentacao } from '../controllers/movimentacaoController.js';
 import { listarCadastrosLeitor, confirmarCadastroLeitor, descartarCadastroLeitor } from '../controllers/cadastroLeitorController.js';
@@ -77,6 +77,8 @@ rfidRoutes.get('/leitor/:id', autenticar, gerenciarRfid, buscarLeitor);
 rfidRoutes.post('/leitor', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Cadastro de leitor', entidade: 'leitor', idRegistro: (req) => req.body?.codigo_equipamento }), criarLeitor);
 rfidRoutes.put('/leitor/:id', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Atualização de leitor', entidade: 'leitor', idRegistro: 'id' }), atualizarLeitor);
 rfidRoutes.patch('/leitor/:id/status', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Alteração de status de leitor', entidade: 'leitor', idRegistro: 'id' }), atualizarStatusLeitor);
+// A exclusão concluída é auditada pelo banco na mesma transação; aqui ficam só as falhas.
+rfidRoutes.delete('/leitor/:id', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Exclusão de leitor', entidade: 'leitor', idRegistro: 'id', ignorar: () => true }), excluirLeitor);
 rfidRoutes.post('/leitor/:id/credencial', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Emissão de credencial do leitor', entidade: 'leitor', idRegistro: 'id' }), emitirCredencial);
 rfidRoutes.delete('/leitor/:id/credencial', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Revogação de credencial do leitor', entidade: 'leitor', idRegistro: 'id' }), revogarCredencial);
 rfidRoutes.patch('/leitor/:id/exclusao', autenticar, administrarLeitores, registrarAuditoria({ modulo: 'RFID', acao: 'Autorização de exclusão do leitor', entidade: 'leitor', idRegistro: 'id' }), definirPermissaoExclusao);

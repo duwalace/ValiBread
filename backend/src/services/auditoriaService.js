@@ -90,7 +90,7 @@ export const obterSupervisao = async (dias, agora = new Date()) => {
     falhasPorOperacao.set(chave, grupo);
   }
 
-  const equipamentos = leitores.map(leitor => ({
+  const equipamentos = leitores.filter(leitor => leitor.status !== 'DESCARTADO').map(leitor => ({
     id_leitor: leitor.id_leitor,
     codigo_equipamento: leitor.codigo_equipamento,
     localizacao: leitor.localizacao,

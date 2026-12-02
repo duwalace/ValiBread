@@ -210,10 +210,10 @@ describe('leitores, exclusão lógica e auditoria do gerente', () => {
     conta('Gerente');
     const recente = new Date().toISOString();
     banco.from.mockImplementation(tabela => ({
-      leitor_rfid: { select: () => ({ order: async () => ({ data: [
+      leitor_rfid: { select: () => ({ neq: (coluna, valor) => { expect([coluna, valor]).toEqual(['status', 'DESCARTADO']); return { order: async () => ({ data: [
         { id_leitor: 1, codigo_equipamento: 'ESP32-01', status: 'ATIVO', ultimo_sinal_em: recente },
         { id_leitor: 2, codigo_equipamento: 'ESP32-02', status: 'INATIVO', ultimo_sinal_em: recente },
-      ] }) }) },
+      ] }) }; } }) },
       rfid_dispositivo_credencial: { select: async () => ({ data: [{ id_leitor: 1, chave_sha256: 'a'.repeat(64), permite_exclusao: true }] }) },
       rfid_uso_leitor: { select: () => ({ is: async () => ({ data: [{ id_uso: 4, id_leitor: 1, operador: 'Otto', setor: 'Expedição' }] }) }) },
     })[tabela]);
@@ -264,5 +264,21 @@ describe('leitores, exclusão lógica e auditoria do gerente', () => {
     expect(consulta.order).toHaveBeenCalledWith('id_auditoria', { ascending: true });
     expect(resposta.body[0]).toMatchObject({ codigo_equipamento: 'ESP32-02', operador_leitor: 'Otto', setor_leitor: 'Expedição' });
     expect((await request(app).get('/api/auditoria').set(auth).query({ resultado: 'talvez' })).status).toBe(400);
+  });
+
+  it('só o Administrador exclui leitores; o banco decide entre apagar e descartar', async () => {
+    conta('Gerente');
+    expect((await request(app).delete('/api/rfid/leitor/3').set(auth)).status).toBe(403);
+    conta('Administrador');
+    expect((await request(app).delete('/api/rfid/leitor/abc').set(auth)).status).toBe(400);
+    banco.rpc.mockResolvedValueOnce({ data: { id_leitor: 3, codigo_equipamento: 'RFID-EST-001', resultado: 'EXCLUIDO' }, error: null });
+    const resposta = await request(app).delete('/api/rfid/leitor/3').set(auth);
+    expect(resposta.status).toBe(200);
+    expect(resposta.body.resultado).toBe('EXCLUIDO');
+    expect(banco.rpc).toHaveBeenLastCalledWith('leitor_rfid_excluir', expect.objectContaining({
+      p_id_leitor: 3, p_usuario: 7, p_contexto: expect.objectContaining({ metodo: 'DELETE', rota: '/api/rfid/leitor/3' }),
+    }));
+    banco.rpc.mockResolvedValueOnce({ error: { code: '55000', message: 'Este leitor já foi descartado.' } });
+    expect((await request(app).delete('/api/rfid/leitor/3').set(auth)).status).toBe(409);
   });
 });

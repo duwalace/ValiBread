@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { toast } from "sonner";
-import { Copy, History, KeyRound, Plus, Radio, RefreshCw } from "lucide-react";
+import { Copy, History, KeyRound, Plus, Radio, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   associarLeitorRfid, definirExclusaoLeitorRfid, definirStatusLeitorRfid, emitirCredencialLeitorRfid,
-  encerrarUsoLeitorRfid, fetchFuncionariosAssociaveis, fetchHistoricoUsoLeitor, fetchLeitoresGestao,
+  encerrarUsoLeitorRfid, excluirLeitorRfid, fetchFuncionariosAssociaveis, fetchHistoricoUsoLeitor, fetchLeitoresGestao,
   revogarCredencialLeitorRfid, salvarLeitorRfid,
   type CredencialEmitida, type LeitorGestao, type StatusAdministrativoLeitor,
 } from "@/lib/adminService";
@@ -33,7 +33,8 @@ const mensagemErro = (erro: unknown, padrao: string) =>
 type Confirmacao =
   | { tipo: "credencial"; leitor: LeitorGestao }
   | { tipo: "revogar"; leitor: LeitorGestao }
-  | { tipo: "encerrar"; leitor: LeitorGestao };
+  | { tipo: "encerrar"; leitor: LeitorGestao }
+  | { tipo: "excluir"; leitor: LeitorGestao };
 
 export function LeitoresRfidPage() {
   const { role } = useAuth();
@@ -94,6 +95,17 @@ export function LeitoresRfidPage() {
       operacao.mutate(() => emitirCredencialLeitorRfid(leitor.id_leitor), {
         onSuccess: (dados) => { setCredencial(dados as CredencialEmitida); setConfirmacao(null); },
         onError: (erro) => toast.error(mensagemErro(erro, "Não foi possível gerar a credencial.")),
+      });
+    } else if (confirmacao.tipo === "excluir") {
+      operacao.mutate(() => excluirLeitorRfid(leitor.id_leitor), {
+        onSuccess: (dados) => {
+          const { resultado } = dados as Awaited<ReturnType<typeof excluirLeitorRfid>>;
+          toast.success(resultado === "EXCLUIDO"
+            ? `${leitor.codigo_equipamento} foi excluído.`
+            : `${leitor.codigo_equipamento} tinha histórico e foi descartado. O histórico continua guardado.`);
+          setConfirmacao(null);
+        },
+        onError: (erro) => toast.error(mensagemErro(erro, "Não foi possível excluir o leitor.")),
       });
     } else if (confirmacao.tipo === "revogar") {
       executar(() => revogarCredencialLeitorRfid(leitor.id_leitor), "Credencial revogada. O leitor deixa de se comunicar.", "Não foi possível revogar a credencial.", () => setConfirmacao(null));
@@ -258,6 +270,11 @@ export function LeitoresRfidPage() {
                               <Button size="sm" variant="ghost" className="text-destructive" disabled={operacao.isPending}
                                 onClick={() => setConfirmacao({ tipo: "revogar", leitor })}>Revogar</Button>
                             )}
+                            <Button size="sm" variant="ghost" className="gap-1 text-destructive" disabled={operacao.isPending}
+                              aria-label={`Excluir ${leitor.codigo_equipamento}`}
+                              onClick={() => setConfirmacao({ tipo: "excluir", leitor })}>
+                              <Trash2 className="h-4 w-4" aria-hidden="true" /> Excluir
+                            </Button>
                           </>
                         )}
                       </div>
@@ -374,6 +391,7 @@ export function LeitoresRfidPage() {
               {confirmacao?.tipo === "credencial" && (confirmacao.leitor.credencial_configurada ? "Gerar uma nova chave?" : "Gerar a chave do leitor?")}
               {confirmacao?.tipo === "revogar" && `Revogar a credencial de ${confirmacao.leitor.codigo_equipamento}?`}
               {confirmacao?.tipo === "encerrar" && `Encerrar a associação de ${confirmacao.leitor.codigo_equipamento}?`}
+              {confirmacao?.tipo === "excluir" && `Excluir ${confirmacao.leitor.codigo_equipamento}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmacao?.tipo === "credencial" && (confirmacao.leitor.credencial_configurada
@@ -381,6 +399,7 @@ export function LeitoresRfidPage() {
                 : "A chave aparece uma única vez. Grave-a no arquivo valibread_leitor_mao.local.h do ESP32.")}
               {confirmacao?.tipo === "revogar" && "O leitor não consegue mais se comunicar com o sistema até receber uma nova chave."}
               {confirmacao?.tipo === "encerrar" && "O histórico continua guardado. O leitor só volta a operar após uma nova associação."}
+              {confirmacao?.tipo === "excluir" && "Se o leitor nunca registrou nada, ele é apagado. Se tiver histórico, ele é descartado: some da lista, perde a chave e a associação, e o histórico continua guardado."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

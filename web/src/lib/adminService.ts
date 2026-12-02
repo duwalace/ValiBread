@@ -520,6 +520,12 @@ export const revogarCredencialLeitorRfid = async (id: number): Promise<void> => 
   await api.delete(`/api/rfid/leitor/${id}/credencial`);
 };
 
+/** Apaga o leitor sem histórico ou descarta o leitor com histórico (Administrador). */
+export const excluirLeitorRfid = async (id: number): Promise<{ resultado: 'EXCLUIDO' | 'DESCARTADO'; codigo_equipamento: string }> => {
+  const { data } = await api.delete(`/api/rfid/leitor/${id}`);
+  return data;
+};
+
 export const definirExclusaoLeitorRfid = async ({ id, permite }: { id: number; permite: boolean }): Promise<void> => {
   await api.patch(`/api/rfid/leitor/${id}/exclusao`, { permite_exclusao: permite });
 };

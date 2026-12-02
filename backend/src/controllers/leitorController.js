@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import supabase from '../config/supabase.js';
 import { listarLeitores, buscarLeitorPorId, criarLeitor, atualizarLeitor } from '../models/rfidModel.js';
 import { idRfidValido } from '../services/acessoRfid.js';
+import { contextoRequisicao } from '../services/dispositivoService.js';
 import { leitorComSinalRecente, LIMITE_SINAL_LEITOR_SEGUNDOS } from '../services/sinalLeitorService.js';
 
 const STATUS_VALIDOS = ['ATIVO', 'INATIVO', 'MANUTENÇÃO'];
@@ -121,8 +122,11 @@ export const atualizarStatusLeitor = async (req, res) => {
  * A chave nunca sai do banco: só o fato de existir uma credencial.
  */
 export const listarGestao = async (req, res) => {
+  // Leitores descartados ficam fora da lista, salvo quando pedidos.
+  let consultaLeitores = supabase.from('leitor_rfid').select('id_leitor,codigo_equipamento,localizacao,status,tipo_operacao,ultimo_sinal_em');
+  if (req.query.incluir_descartados !== 'true') consultaLeitores = consultaLeitores.neq('status', 'DESCARTADO');
   const [leitores, credenciais, usos] = await Promise.all([
-    supabase.from('leitor_rfid').select('id_leitor,codigo_equipamento,localizacao,status,tipo_operacao,ultimo_sinal_em').order('id_leitor'),
+    consultaLeitores.order('id_leitor'),
     supabase.from('rfid_dispositivo_credencial').select('id_leitor,chave_sha256,permite_exclusao'),
     supabase.from('rfid_uso_leitor')
       .select('id_uso,id_leitor,id_usuario,operador,setor,iniciado_em,responsavel_associacao')
@@ -196,5 +200,23 @@ export const definirPermissaoExclusao = async (req, res) => {
     .select('id_leitor,permite_exclusao').maybeSingle();
   if (error) return responderErroBanco(res, error, 'Não foi possível alterar a autorização de exclusão.');
   if (!data) return res.status(404).json({ erro: 'Gere a credencial do leitor primeiro.' });
+  return res.json(data);
+};
+
+/**
+ * DELETE /api/rfid/leitor/:id (Administrador)
+ * Leitor sem nenhum registro é apagado. Com histórico, é descartado: some da lista,
+ * perde a chave e a associação, e o histórico continua apontando para ele.
+ */
+export const excluirLeitor = async (req, res) => {
+  if (!idRfidValido(req.params.id)) return res.status(400).json({ erro: 'ID do leitor inválido.' });
+  const { data, error } = await supabase.rpc('leitor_rfid_excluir', {
+    p_id_leitor: Number(req.params.id), p_usuario: req.usuario.id_usuario, p_contexto: contextoRequisicao(req),
+  });
+  if (error) {
+    const status = { P0002: 404, 42501: 403, 55000: 409 }[error.code];
+    if (status) return res.status(status).json({ erro: error.message });
+    return responderErroBanco(res, error, 'Não foi possível excluir o leitor.');
+  }
   return res.json(data);
 };

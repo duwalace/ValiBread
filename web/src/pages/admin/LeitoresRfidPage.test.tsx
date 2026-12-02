@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  associarLeitorRfid, emitirCredencialLeitorRfid, fetchFuncionariosAssociaveis, fetchLeitoresGestao, type LeitorGestao,
+  associarLeitorRfid, emitirCredencialLeitorRfid, excluirLeitorRfid, fetchFuncionariosAssociaveis, fetchLeitoresGestao, type LeitorGestao,
 } from "@/lib/adminService";
 import { useAuth } from "@/contexts/AuthContext";
 import { LeitoresRfidPage } from "./LeitoresRfidPage";
@@ -16,6 +16,7 @@ vi.mock("@/lib/adminService", () => ({
   definirExclusaoLeitorRfid: vi.fn(),
   definirStatusLeitorRfid: vi.fn(),
   emitirCredencialLeitorRfid: vi.fn(),
+  excluirLeitorRfid: vi.fn(),
   encerrarUsoLeitorRfid: vi.fn(),
   revogarCredencialLeitorRfid: vi.fn(),
   salvarLeitorRfid: vi.fn(),
@@ -87,4 +88,21 @@ it("mostra a chave nova uma única vez, no formato do arquivo local do ESP32", a
   fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
   expect(await screen.findByText(/constexpr char RFID_API_KEY\[\] = "f{64}";/)).toBeVisible();
   expect(screen.getByText(/constexpr int ID_LEITOR_RFID = 2;/)).toBeVisible();
+});
+
+it("o Administrador exclui um leitor e o aviso diz se ele foi apagado ou descartado", async () => {
+  autenticar("Admin");
+  vi.mocked(excluirLeitorRfid).mockResolvedValue({ resultado: "EXCLUIDO", codigo_equipamento: "ESP32-02" });
+  renderizar();
+  fireEvent.click(await screen.findByRole("button", { name: "Excluir ESP32-02" }));
+  expect(await screen.findByText(/Se o leitor nunca registrou nada/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(excluirLeitorRfid).toHaveBeenCalledWith(2));
+});
+
+it("o Gerente não vê o botão de excluir leitor", async () => {
+  autenticar("Gerente");
+  renderizar();
+  await screen.findByRole("row", { name: "Leitor ESP32-02" });
+  expect(screen.queryByRole("button", { name: /^Excluir / })).toBeNull();
 });
