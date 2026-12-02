@@ -29,6 +29,7 @@
 #include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <freertos/semphr.h>
 
 #include "valibread_leitor_mao.local.h"
 
@@ -80,7 +81,8 @@ constexpr unsigned long MOSTRAR_ERRO_MS = 3500;
 constexpr unsigned long MOSTRAR_RESULTADO_MS = 3000;
 constexpr uint8_t TENTATIVAS_OPERACAO = 2;  // o backend reconhece a repetição e não duplica
 constexpr uint16_t TIMEOUT_HTTP_MS = 8000;
-constexpr uint16_t TIMEOUT_HEARTBEAT_MS = 2000;
+// HTTPS no Render: a negociação TLS sozinha pode passar de 2 s no ESP32.
+constexpr uint16_t TIMEOUT_HEARTBEAT_MS = 8000;
 constexpr unsigned long INTERVALO_HEARTBEAT_MS = 15000;
 constexpr uint8_t MAX_DIGITOS = 3;
 constexpr int PENDENTE = -1;
@@ -184,6 +186,9 @@ size_t campoAtual = 0;
 unsigned int inicioCampo = 0;
 uint8_t digitos[MAX_DIGITOS] = {};
 uint8_t digitoAtual = 0;
+
+// Uma conexão HTTPS por vez: duas sessões TLS simultâneas esgotam a memória do ESP32.
+SemaphoreHandle_t travaHttp = nullptr;
 
 void mudarEstado(Estado destino);
 EventoBotao lerBotoes(unsigned long agora);
@@ -386,8 +391,7 @@ int requisitarApi(WiFiClient& conexao, const String& url, const JsonDocument* da
   return codigo;
 }
 
-int requisitarApi(const String& url, const JsonDocument* dados, uint16_t timeoutMs,
-                  String* resposta = nullptr) {
+int requisitarApiDireto(const String& url, const JsonDocument* dados, uint16_t timeoutMs, String* resposta) {
   if (url.startsWith("https://")) {
     if (VALIBREAD_API_CA_PEM[0] == '\0') return CA_HTTPS_AUSENTE;
     WiFiClientSecure conexao;
@@ -398,6 +402,15 @@ int requisitarApi(const String& url, const JsonDocument* dados, uint16_t timeout
   if (!url.startsWith("http://")) return URL_HTTP_INVALIDA;
   WiFiClient conexao;
   return requisitarApi(conexao, url, dados, timeoutMs, resposta);
+}
+
+// Operações do leitor esperam o heartbeat terminar (no máximo TIMEOUT_HEARTBEAT_MS).
+int requisitarApi(const String& url, const JsonDocument* dados, uint16_t timeoutMs,
+                  String* resposta = nullptr) {
+  if (travaHttp) xSemaphoreTake(travaHttp, portMAX_DELAY);
+  const int codigo = requisitarApiDireto(url, dados, timeoutMs, resposta);
+  if (travaHttp) xSemaphoreGive(travaHttp);
+  return codigo;
 }
 
 void exibirErroEnvio(int codigo) {
@@ -776,8 +789,11 @@ void tarefaHeartbeat(void*) {
   // O HTTP pode esperar pela rede sem interromper o LCD ou o debounce.
   for (;;) {
     unsigned long esperaMs = 1000;
-    if (WiFi.status() == WL_CONNECTED && !aguardaRelogioHttps()) {
-      const int resultado = requisitarApi(url, &dados, TIMEOUT_HEARTBEAT_MS);
+    // Se uma operação estiver usando a conexão, o heartbeat pula esta rodada.
+    if (WiFi.status() == WL_CONNECTED && !aguardaRelogioHttps() &&
+        xSemaphoreTake(travaHttp, 0) == pdTRUE) {
+      const int resultado = requisitarApiDireto(url, &dados, TIMEOUT_HEARTBEAT_MS, nullptr);
+      xSemaphoreGive(travaHttp);
       if (resultado != ultimoResultado) {
         Serial.printf("[Heartbeat] Leitor %d, resultado HTTP: %d\n", ID_LEITOR_RFID, resultado);
         ultimoResultado = resultado;
@@ -793,6 +809,7 @@ void tarefaHeartbeat(void*) {
 void setup() {
   Serial.begin(115200);
   Serial.println("[ValiBread] Leitor iniciado.");
+  travaHttp = xSemaphoreCreateMutex();
   Wire.begin(PINO_SDA, PINO_SCL);
   lcd.init();
   lcd.backlight();
