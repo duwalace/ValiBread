@@ -2,25 +2,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import supabase from '../src/config/supabase.js';
-import { idRfidValido, PERFIS_RFID } from '../src/services/acessoRfid.js';
+import { idRfidValido } from '../src/services/acessoRfid.js';
 
 const arquivos = {
-  mao: '../../esp32/valibread_leitor_mao.local.h',
-  avulso: '../../esp32/valibread_demo_auto/valibread_demo_auto.local.h',
+  mao: '../../esp32/valibread_leitor_mao/valibread_leitor_mao.local.h',
 };
-const [acao, leitor, usuario, firmware, ...sobrando] = process.argv.slice(2);
+const [acao, leitor, firmware, ...sobrando] = process.argv.slice(2);
 const caminho = Object.hasOwn(arquivos, firmware) ? new URL(arquivos[firmware], import.meta.url) : null;
 
 async function emitir() {
-  const [registro, responsavel] = await Promise.all([
-    supabase.from('leitor_rfid').select('id_leitor,status').eq('id_leitor', leitor).maybeSingle(),
-    supabase.from('usuario').select('ativo,perfil:perfil!fk_usuario_perfil(nome)').eq('id_usuario', usuario).maybeSingle(),
-  ]);
-  if (registro.error || responsavel.error) throw new Error('Falha ao consultar leitor e responsável.');
+  const registro = await supabase.from('leitor_rfid').select('id_leitor,status').eq('id_leitor', leitor).maybeSingle();
+  if (registro.error) throw new Error('Falha ao consultar o leitor.');
   if (registro.data?.status !== 'ATIVO') throw new Error('O leitor precisa estar cadastrado e ativo.');
-  if (responsavel.data?.ativo !== true || !PERFIS_RFID.includes(responsavel.data.perfil?.nome)) {
-    throw new Error('O responsável precisa ser uma conta ativa com acesso ao RFID.');
-  }
 
   const original = await readFile(caminho, 'utf8');
   const declaracaoChave = /^([^\r\n]*\bRFID_API_KEY\s*(?:\[\])?\s*=\s*)"[^"\r\n]*"\s*;[^\r\n]*$/gm;
@@ -46,7 +39,6 @@ async function emitir() {
 
   const { error } = await supabase.from('rfid_dispositivo_credencial').upsert({
     id_leitor: Number(leitor),
-    id_responsavel: Number(usuario),
     chave_sha256: createHash('sha256').update(chave).digest('hex'),
   });
   if (error) {
@@ -61,7 +53,7 @@ async function emitir() {
   } catch {
     throw new Error('Credencial ativada. Substitua o cabeçalho original pelo arquivo .novo.local.h preservado.');
   }
-  console.log(`Leitor ${leitor} vinculado ao usuário ${usuario}. Cabeçalho atualizado em ${fileURLToPath(caminho)}.`);
+  console.log(`Leitor ${leitor} provisionado. Cabeçalho atualizado em ${fileURLToPath(caminho)}.`);
 }
 
 async function revogar() {
@@ -71,13 +63,23 @@ async function revogar() {
   console.log(data ? `Credencial do leitor ${leitor} revogada.` : 'O leitor ainda não tem credencial.');
 }
 
+async function definirExclusao(permitir) {
+  const { data, error } = await supabase.from('rfid_dispositivo_credencial')
+    .update({ permite_exclusao: permitir }).eq('id_leitor', leitor).select('id_leitor').maybeSingle();
+  if (error) throw new Error(`Falha ao configurar a exclusão (${error.code ?? 'sem conexão'}).`);
+  if (!data) throw new Error('Provisione a credencial do leitor primeiro.');
+  console.log(`Exclusão ${permitir ? 'habilitada' : 'bloqueada'} no leitor ${leitor}.`);
+}
+
 try {
-  if (acao === 'emitir' && idRfidValido(leitor) && idRfidValido(usuario) && caminho && sobrando.length === 0) {
+  if (acao === 'emitir' && idRfidValido(leitor) && caminho && sobrando.length === 0) {
     await emitir();
-  } else if (acao === 'revogar' && idRfidValido(leitor) && usuario === undefined) {
+  } else if (acao === 'revogar' && idRfidValido(leitor) && firmware === undefined) {
     await revogar();
+  } else if (['permitir-exclusao', 'bloquear-exclusao'].includes(acao) && idRfidValido(leitor) && firmware === undefined) {
+    await definirExclusao(acao === 'permitir-exclusao');
   } else {
-    throw new Error('Uso: npm run rfid:credencial -- emitir ID_LEITOR ID_USUARIO mao|avulso; ou revogar ID_LEITOR.');
+    throw new Error('Uso: npm run rfid:credencial -- emitir ID_LEITOR mao; ou revogar|permitir-exclusao|bloquear-exclusao ID_LEITOR.');
   }
 } catch (error) {
   if (error instanceof Error && typeof error.code !== 'string') console.error(error.message);

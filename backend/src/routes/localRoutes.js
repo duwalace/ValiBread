@@ -10,7 +10,7 @@ const router = express.Router();
 const gestao = autorizarPerfis('Administrador', 'Gerente');
 const consultar = autorizarPerfis('Administrador', 'Gerente', 'Operador');
 const campos = 'id_local,codigo,localizacao,ativo';
-const camposHistorico = 'id_evento,acao,epc,produto,quantidade,data_validade,codigo_local,localizacao,codigo_local_origem,localizacao_origem,operador,data_hora';
+const camposHistorico = 'id_evento,acao,epc,produto,quantidade,data_validade,codigo_local,localizacao,codigo_local_origem,localizacao_origem,operador,id_leitor,id_pacote,id_rfid,setor_leitor,data_hora';
 
 const listar = async (req, res) => {
   let query = supabase.from('local_armazenamento').select(campos).order('codigo');
@@ -38,11 +38,23 @@ router.get('/historico', gestao, async (req, res) => {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483598) {
     return res.status(400).json({ erro: 'Posição do histórico inválida.' });
   }
-  const { data, error } = await supabase.from('historico_cadastro_rfid')
-    .select(camposHistorico)
-    .order('id_evento', { ascending: false }).range(offset, offset + 49);
+  const { acao } = req.query;
+  if (acao !== undefined && !['CADASTRO', 'ASSOCIACAO', 'TRANSFERENCIA', 'EXCLUSAO', 'RESTAURACAO'].includes(acao)) {
+    return res.status(400).json({ erro: 'Ação inválida para filtrar o histórico.' });
+  }
+  let consulta = supabase.from('historico_cadastro_rfid').select(camposHistorico);
+  if (acao) consulta = consulta.eq('acao', acao);
+  const { data, error } = await consulta.order('id_evento', { ascending: false }).range(offset, offset + 49);
   if (error) return res.status(500).json({ erro: 'Não foi possível consultar o histórico.' });
-  return res.json(data);
+
+  // Situação atual dos pacotes excluídos, para o Administrador saber o que ainda pode restaurar.
+  const excluidos = [...new Set(data.filter(evento => evento.acao === 'EXCLUSAO').map(evento => evento.id_pacote))];
+  if (!excluidos.length) return res.json(data);
+  const situacao = await supabase.from('pacote').select('id_pacote,status').in('id_pacote', excluidos);
+  const porPacote = new Map((situacao.data ?? []).map(pacote => [pacote.id_pacote, pacote.status]));
+  return res.json(data.map(evento => evento.acao === 'EXCLUSAO'
+    ? { ...evento, situacao_pacote: porPacote.get(evento.id_pacote) ?? null }
+    : evento));
 });
 
 router.get('/:id/pacotes', gestao, async (req, res) => {

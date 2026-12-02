@@ -106,4 +106,35 @@ describe('registrarAuditoria', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(mocks.insert).not.toHaveBeenCalled();
   });
+
+  it('registra recusas do leitor com o funcionário associado, sem dados fora da lista permitida', async () => {
+    const req = {
+      leitorRfid: { id: 2 }, method: 'POST', originalUrl: '/api/rfid/dispositivo/excluir',
+      params: {}, body: { id_pacote: 10, segredo: 'nao-gravar' }, ip: '10.0.0.9', get: () => 'ESP32',
+    };
+    const res = criarResposta(403);
+    res.locals.auditoria = {
+      id_usuario: 5, id_uso_leitor: 12, setor: 'Expedição', operador: 'Gil', epc: '04A1F00B',
+      resultado: 'RECUSADA', motivo: 'SEM_PERMISSAO', segredo: 'nao-gravar',
+    };
+    registrarAuditoria({ modulo: 'Estoque', acao: 'Exclusão', origemSistema: true, registrarRecusas: true, idRegistro: (r) => r.body.id_pacote })(req, res, vi.fn());
+    res.emit('finish');
+    await new Promise((resolve) => setImmediate(resolve));
+    const registro = mocks.insert.mock.calls[0][0];
+    expect(registro).toMatchObject({
+      id_usuario: 5, perfil_usuario: 'Dispositivo RFID', id_leitor: 2, id_uso_leitor: 12, status_http: 403, id_registro: '10',
+      detalhes: { setor: 'Expedição', operador: 'Gil', epc: '04A1F00B', resultado: 'RECUSADA', motivo: 'SEM_PERMISSAO' },
+    });
+    expect(JSON.stringify(registro)).not.toContain('nao-gravar');
+  });
+
+  it('sem a opção de recusas, um 403 do leitor não é registrado', async () => {
+    const req = { leitorRfid: { id: 2 }, method: 'POST', originalUrl: '/x', params: {}, get: () => null };
+    const res = criarResposta(403);
+    registrarAuditoria({ origemSistema: true })(req, res, vi.fn());
+    res.emit('finish');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
 });
+

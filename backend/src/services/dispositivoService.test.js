@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { criarDispositivoService, obterStatusErroRfid } from "./dispositivoService.js";
+import { criarDispositivoService, obterCodigoErroRfid, obterStatusErroRfid } from "./dispositivoService.js";
 
 const createSupabaseMock = () => ({
   rpc: vi.fn(),
   from: vi.fn(),
 });
+const selecao = { epc: "04A1F00B", idRfid: 8, idPacote: 10 };
+const leitor = { id: 3 };
 
 describe("dispositivoService", () => {
   it("delegates registration to one atomic database RPC", async () => {
@@ -36,25 +38,40 @@ describe("dispositivoService", () => {
     const dbError = { message: "Falha ao inserir movimentação", code: "23514" };
     supabase.rpc.mockResolvedValue({ data: null, error: dbError });
 
-    await expect(criarDispositivoService(supabase).registrarSaida("ABC"))
+    await expect(criarDispositivoService(supabase).registrarSaida({ ...selecao, idUso: 12 }, leitor))
       .rejects.toBe(dbError);
   });
 
-  it("uses one RPC for exit and one RPC for deletion", async () => {
+  it("registra a saída em uma RPC com o pacote, o leitor e a associação", async () => {
     const supabase = createSupabaseMock();
     supabase.rpc.mockResolvedValue({ data: { ok: true }, error: null });
-    const service = criarDispositivoService(supabase);
+    await criarDispositivoService(supabase).registrarSaida({ ...selecao, idUso: 12 }, leitor);
+    expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith("rfid_dispositivo_registrar_saida", {
+      p_epc: selecao.epc, p_id_rfid: 8, p_id_pacote: 10, p_id_leitor: 3, p_id_uso: 12,
+    });
+  });
 
-    await service.registrarSaida("ABC");
-    await service.excluir("ABC");
+  it("exclui o pacote logicamente em uma RPC que também grava a auditoria", async () => {
+    const supabase = createSupabaseMock();
+    supabase.rpc.mockResolvedValue({ data: { ok: true }, error: null });
+    const contexto = { ip: "10.0.0.2", rota: "/api/rfid/dispositivo/excluir", metodo: "POST", user_agent: null };
+    await criarDispositivoService(supabase).excluirPacote({ ...selecao, idUso: 12 }, leitor, contexto);
+    expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith("rfid_dispositivo_excluir_pacote", {
+      p_epc: selecao.epc, p_id_rfid: 8, p_id_pacote: 10, p_id_leitor: 3, p_id_uso: 12, p_contexto: contexto,
+    });
+  });
 
-    expect(supabase.rpc).toHaveBeenNthCalledWith(1, "rfid_dispositivo_saida", { p_epc: "ABC" });
-    expect(supabase.rpc).toHaveBeenNthCalledWith(2, "rfid_etiqueta_excluir_segura", { p_epc: "ABC" });
+  it("aceita apenas códigos de recusa conhecidos vindos do banco", () => {
+    expect(obterCodigoErroRfid({ hint: "SEM_ASSOCIACAO" })).toBe("SEM_ASSOCIACAO");
+    expect(obterCodigoErroRfid({ hint: "texto livre com detalhes" })).toBeUndefined();
+    expect(obterCodigoErroRfid(null)).toBeUndefined();
   });
 
   it("maps expected database errors to HTTP statuses", () => {
     expect(obterStatusErroRfid({ code: "P0002" })).toBe(404);
     expect(obterStatusErroRfid({ code: "23505" })).toBe(409);
+    expect(obterStatusErroRfid({ code: "55000" })).toBe(409);
+    expect(obterStatusErroRfid({ code: "42501" })).toBe(403);
     expect(obterStatusErroRfid({ code: "22023" })).toBe(400);
     expect(obterStatusErroRfid({ code: "XX000" })).toBe(500);
   });

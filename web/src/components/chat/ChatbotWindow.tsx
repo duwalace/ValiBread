@@ -64,7 +64,7 @@ function chatbotUrl() {
 function ChatConversation() {
   const download = useMutation({
     mutationFn: baixarDocumento,
-    onError: () => toast.error("Não foi possível baixar a planilha."),
+    onError: () => toast.error("Não foi possível baixar o relatório."),
   });
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState("");
@@ -196,6 +196,8 @@ function ChatConversation() {
         <div role="log" aria-label="Conversa com o assistente" className="flex flex-col gap-4">
           {messages.map((message, index) => {
             const fromUser = message.sender === "user";
+            const documento = message.exportacao;
+            const formato = documento?.nome_arquivo.toLowerCase().endsWith(".pdf") ? "PDF" : "Excel";
 
             return (
               <div key={index} ref={index === messages.length - 1 ? latestMessageRef : null} className={`flex w-fit max-w-[95%] gap-2 ${fromUser ? "self-end flex-row-reverse" : "self-start"}`}>
@@ -209,12 +211,12 @@ function ChatConversation() {
                     {message.text}
                   </div>
 
-                  {message.exportacao && (
+                  {documento && (
                     <Button type="button" variant="outline" className="min-h-11"
-                      disabled={download.isPending} onClick={() => download.mutate(message.exportacao!)}>
+                      disabled={download.isPending} onClick={() => download.mutate(documento)}>
                       <Download aria-hidden="true" />
-                      {download.isPending && download.variables?.id_export === message.exportacao.id_export
-                        ? "Baixando..." : "Baixar planilha"}
+                      {download.isPending && download.variables?.id_export === documento.id_export
+                        ? "Baixando..." : `Baixar ${formato}`}
                     </Button>
                   )}
 

@@ -5,8 +5,9 @@ import { autorizarPerfis } from '../middlewares/roleMiddleware.js';
 
 const router = express.Router();
 
-router.use(autenticar, autorizarPerfis('Administrador'));
-router.get('/', listarAuditoria);
-router.get('/supervisao', consultarSupervisao);
+router.use(autenticar);
+// Administrador: auditoria completa. Gerente: auditoria operacional (sem Usuários e Segurança).
+router.get('/', autorizarPerfis('Administrador', 'Gerente'), listarAuditoria);
+router.get('/supervisao', autorizarPerfis('Administrador'), consultarSupervisao);
 
 export default router;

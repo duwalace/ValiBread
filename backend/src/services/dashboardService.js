@@ -1,4 +1,5 @@
 import { buscarMovimentacoesMesAtual, buscarInventarioFEFO } from '../models/dashboardModel.js';
+import { listarAlertas } from '../models/estoqueModel.js';
 import supabase from '../config/supabase.js';
 
 const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
@@ -19,13 +20,10 @@ export const obterDadosDashboard = async (filtros) => {
   const [inventario, movimentos, alertas, produtos] = await Promise.all([
     buscarInventarioFEFO(filtros),
     buscarMovimentacoesMesAtual(mes + '-01', fimMes.toISOString().slice(0, 10), filtros),
-    supabase.from('alerta')
-      .select('id_alerta, tipo_alerta, mensagem, data_hora, lote ( id_lote, codigo_lote, data_validade, produto ( nome ) )', { count: 'exact' })
-      .order('data_hora', { ascending: false }),
+    listarAlertas(),
     supabase.from('produto').select('id_produto, nome, estoque_minimo'),
   ]);
 
-  if (alertas.error) throw new Error('Erro ao buscar alertas: ' + alertas.error.message);
   if (produtos.error) throw new Error('Erro ao buscar produtos: ' + produtos.error.message);
 
   const gruposValidade = [
@@ -102,8 +100,8 @@ export const obterDadosDashboard = async (filtros) => {
     itensVencidos: { totalVencidos, grupos: gruposVencidos },
     movimentacaoMes: semanas,
     inventarioAtivoFEFO,
-    alertasRecentes: (alertas.data ?? []).map(alerta => ({ ...alerta, data_hora: dataComFuso(alerta.data_hora) })),
-    totalAlertasRegistrados: alertas.count ?? 0,
+    alertasRecentes: alertas.registros.map(alerta => ({ ...alerta, data_hora: dataComFuso(alerta.data_hora) })),
+    totalAlertasRegistrados: alertas.total,
     geradoEm: agora.toISOString(),
     produtosComEstoqueBaixo: produtos.data ?? [],
   };

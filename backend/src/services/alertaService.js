@@ -52,6 +52,13 @@ export const verificarValidadeLote = async (id_lote, dadosLote = null) => {
   const diasRestantes = Math.ceil((validade - hoje) / (1000 * 60 * 60 * 24));
 
   if (diasRestantes <= DIAS_ALERTA_VALIDADE && diasRestantes >= 0) {
+    const { count, error } = await supabase
+      .from('pacote')
+      .select('id_pacote', { count: 'exact', head: true })
+      .eq('id_lote', id_lote)
+      .in('status', ['EM_ESTOQUE', 'SEPARADO']);
+    if (error || !count) return null;
+
     // C-05/I-08: Não gerar alerta se já existe um nas últimas 24h para este lote
     const jaExiste = await alertaJaExiste('VALIDADE', id_lote);
     if (jaExiste) return null;
@@ -95,7 +102,8 @@ export const verificarEstoqueMinimo = async (id_produto, estoque_minimo) => {
   const { data: pacotes, error: erroPacotes } = await supabase
     .from('pacote')
     .select('id_pacote')
-    .in('id_lote', idsLotes);
+    .in('id_lote', idsLotes)
+    .in('status', ['EM_ESTOQUE', 'SEPARADO']); // expedidos e excluídos não contam no estoque
 
   if (erroPacotes || !pacotes || pacotes.length === 0) {
     // Sem pacotes = estoque zerado

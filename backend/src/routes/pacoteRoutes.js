@@ -1,5 +1,5 @@
 import express from 'express';
-import { listar, criar, atualizarStatus, deletar } from '../controllers/pacoteController.js';
+import { listar, criar, atualizarStatus, deletar, excluirLogico, restaurar } from '../controllers/pacoteController.js';
 import { autenticar } from '../middlewares/authMiddleware.js';
 import { autorizarPerfis } from '../middlewares/roleMiddleware.js';
 import { registrarAuditoria } from '../middlewares/auditMiddleware.js';
@@ -20,6 +20,12 @@ router.patch('/:id/status', autenticar, gerenciarEstoque, registrarAuditoria({
   idRegistro: 'id',
   ignorar: (req) => req.body?.status === 'EM_ESTOQUE',
 }), atualizarStatus);
+// Exclusão lógica (Administrador e Gerente) e restauração (Administrador).
+// Os eventos concluídos são auditados pelo banco na mesma transação; aqui ficam as falhas.
+const auditarFalha = (acao) => registrarAuditoria({ modulo: 'Estoque', acao, entidade: 'pacote', idRegistro: 'id', ignorar: () => true });
+router.patch('/:id/excluir', autenticar, gerenciarEstoque, auditarFalha('Exclusão de pacote'), excluirLogico);
+router.patch('/:id/restaurar', autenticar, autorizarPerfis('Administrador'), auditarFalha('Restauração de pacote'), restaurar);
+// Remoção definitiva: só para pacote criado por engano, sem nenhuma movimentação.
 router.delete('/:id', autenticar, autorizarPerfis('Administrador'), registrarAuditoria({ modulo: 'Estoque', acao: 'Exclusão de pacote', entidade: 'pacote', idRegistro: 'id' }), deletar);                   // DELETE /api/pacote/:id
 
 export default router;

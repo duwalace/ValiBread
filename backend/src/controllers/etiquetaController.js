@@ -34,7 +34,7 @@ export const atualizarStatus = async (req, res) => {
   }
 };
 
-// Exclusão RFID é uma ação administrativa feita pelo site, nunca pelo ESP32.
+// A exclusão pelo site usa a função administrativa que exige uma etiqueta inativa ou extraviada.
 export const excluirEtiqueta = async (req, res) => {
   try {
     const { epc } = req.body ?? {};

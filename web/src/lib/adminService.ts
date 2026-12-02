@@ -102,13 +102,15 @@ export interface Lote {
   };
 }
 
-export type PacoteStatus = 'EM_ESTOQUE' | 'SEPARADO' | 'EXPEDIDO';
+// EXCLUIDO: exclusão lógica. O pacote fica preservado para o histórico e não conta no estoque.
+export type PacoteStatus = 'EM_ESTOQUE' | 'SEPARADO' | 'EXPEDIDO' | 'EXCLUIDO';
 
 export interface Pacote {
   id_pacote: number;
   status: PacoteStatus;
   quantidade?: number;
   setor?: string | null;
+  excluido_em?: string | null;
   local_armazenamento?: LocalArmazenamento | null;
   lote?: {
     id_lote: number;
@@ -200,6 +202,16 @@ export const deletePacote = async (id: number): Promise<void> => {
   await api.delete(`/api/pacote/${id}`);
 };
 
+/** Exclusão lógica (Administrador e Gerente). O motivo vai para a auditoria. */
+export const excluirPacoteLogico = async ({ id, motivo }: { id: number; motivo: string }): Promise<void> => {
+  await api.patch(`/api/pacote/${id}/excluir`, { motivo });
+};
+
+/** Restauração de pacote excluído (somente Administrador). */
+export const restaurarPacote = async ({ id, motivo }: { id: number; motivo: string }): Promise<void> => {
+  await api.patch(`/api/pacote/${id}/restaurar`, { motivo });
+};
+
 // --- Produto Services (Para selects) ---
 export const fetchProdutos = async (): Promise<Produto[]> => {
   const response = await api.get('/api/produto');
@@ -274,9 +286,35 @@ export const registrarMovimentacao = async (dados: {
 
 // --- RFID Services ---
 
-export const fetchLeitoresVinculadosRfid = async (): Promise<StatusLeitorRfid[]> => {
-  const response = await api.get('/api/rfid/leitores-vinculados');
-  return response.data;
+export const fetchLeitoresDisponiveisRfid = async (): Promise<StatusLeitorRfid[]> => {
+  const { data } = await api.get<StatusLeitorRfid[]>('/api/rfid/leitores-disponiveis');
+  return data;
+};
+
+export interface UsoAtivoLeitorRfid {
+  id_uso: number;
+  id_leitor: number;
+  em_meu_nome: boolean;
+  operador: string | null;
+  setor: string | null;
+  iniciado_em: string;
+}
+
+export const fetchUsosAtivosLeitorRfid = async (): Promise<UsoAtivoLeitorRfid[]> => {
+  const { data } = await api.get<UsoAtivoLeitorRfid[]>('/api/rfid/usos-ativos');
+  return data;
+};
+
+/** Associa o leitor a um funcionário e setor (Administrador ou Gerente). */
+export const associarLeitorRfid = async (
+  { idLeitor, idUsuario, setor }: { idLeitor: number; idUsuario: number; setor: string },
+): Promise<{ id_uso: number }> => {
+  const { data } = await api.post(`/api/rfid/leitor/${idLeitor}/uso`, { id_usuario: idUsuario, setor });
+  return data;
+};
+
+export const encerrarUsoLeitorRfid = async (idLeitor: number, idUso: number): Promise<void> => {
+  await api.delete(`/api/rfid/leitor/${idLeitor}/uso/${idUso}`);
 };
 
 export interface LocalArmazenamento {
@@ -288,6 +326,9 @@ export interface LocalArmazenamento {
 
 export interface EventoArmazenamento {
   id_evento: number;
+  id_leitor: number | null;
+  id_pacote?: number;
+  id_rfid?: number | null;
   acao: string;
   epc: string | null;
   produto: string;
@@ -299,7 +340,10 @@ export interface EventoArmazenamento {
   codigo_local_origem: string | null;
   localizacao_origem: string | null;
   operador: string | null;
+  setor_leitor?: string | null;
   data_hora: string;
+  /** Situação atual do pacote, enviada para eventos de exclusão. */
+  situacao_pacote?: PacoteStatus | null;
 }
 
 type DadosLocal = Pick<LocalArmazenamento, 'codigo' | 'localizacao'>;
@@ -325,8 +369,8 @@ export const transferirPacote = async (dados: { id: number; idLocal: number }): 
   await api.put(`/api/locais/pacote/${dados.id}`, { id_local: dados.idLocal });
 };
 
-export const fetchHistoricoLocais = async (offset: number): Promise<EventoArmazenamento[]> => {
-  const response = await api.get('/api/locais/historico', { params: { offset } });
+export const fetchHistoricoLocais = async (offset: number, acao?: 'EXCLUSAO' | 'RESTAURACAO'): Promise<EventoArmazenamento[]> => {
+  const response = await api.get('/api/locais/historico', { params: { offset, acao } });
   return response.data;
 };
 
@@ -338,16 +382,19 @@ export const fetchMeusCadastrosRfid = async (): Promise<EventoArmazenamento[]> =
 export interface CadastroLeitorPendente {
   id: string;
   epc: string;
+  id_leitor: number;
   id_produto: number;
+  id_local: number | null;
   quantidade: number;
-  setor: string;
-  lote: string;
+  setor: string | null;
+  lote: string | null;
   recebido_em: string;
   produto: Pick<Produto, 'nome' | 'prazo_validade_dias'> | null;
+  local_armazenamento: LocalArmazenamento | null;
 }
 
 export const fetchCadastrosLeitor = async (): Promise<CadastroLeitorPendente[]> => {
-  const { data } = await api.get('/api/rfid/cadastros-leitor');
+  const { data } = await api.get<CadastroLeitorPendente[]>('/api/rfid/cadastros-leitor');
   return data;
 };
 
@@ -403,5 +450,87 @@ export const atualizarStatusEtiquetaRfid = async (id: number, status: EtiquetaRf
 /** Exclusão de etiqueta RFID disponível somente pelo site para Administrador/Gerente. */
 export const excluirEtiquetaRfid = async (epc: string): Promise<void> => {
   await api.delete('/api/rfid/etiqueta', { data: { epc } });
+};
+
+// --- Gestão dos leitores RFID (ESP32) ---
+
+export type StatusAdministrativoLeitor = 'ATIVO' | 'INATIVO' | 'MANUTENÇÃO';
+
+export interface AssociacaoLeitor {
+  id_uso: number;
+  id_usuario: number | null;
+  operador: string;
+  setor: string;
+  iniciado_em: string;
+  responsavel_associacao?: string | null;
+}
+
+export interface LeitorGestao {
+  id_leitor: number;
+  codigo_equipamento: string;
+  localizacao: string;
+  status: StatusAdministrativoLeitor;
+  tipo_operacao: string;
+  ultimo_sinal_em: string | null;
+  conexao: 'ONLINE' | 'OFFLINE';
+  credencial_configurada: boolean;
+  permite_exclusao: boolean;
+  associacao: AssociacaoLeitor | null;
+}
+
+export interface UsoHistoricoLeitor extends AssociacaoLeitor {
+  encerrado_em: string | null;
+  responsavel_encerramento: string | null;
+}
+
+export interface FuncionarioAssociavel {
+  id_usuario: number;
+  nome: string;
+  perfil: string | null;
+}
+
+export interface CredencialEmitida {
+  id_leitor: number;
+  codigo_equipamento: string;
+  chave: string;
+}
+
+export const fetchLeitoresGestao = async (): Promise<{ limite_offline_segundos: number; leitores: LeitorGestao[] }> => {
+  const { data } = await api.get('/api/rfid/leitores/gestao');
+  return data;
+};
+
+export const salvarLeitorRfid = async (
+  { id, dados }: { id: number | null; dados: { codigo_equipamento: string; localizacao: string } },
+): Promise<void> => {
+  if (id === null) await api.post('/api/rfid/leitor', dados);
+  else await api.put(`/api/rfid/leitor/${id}`, dados);
+};
+
+export const definirStatusLeitorRfid = async ({ id, status }: { id: number; status: StatusAdministrativoLeitor }): Promise<void> => {
+  await api.patch(`/api/rfid/leitor/${id}/status`, { status });
+};
+
+export const emitirCredencialLeitorRfid = async (id: number): Promise<CredencialEmitida> => {
+  const { data } = await api.post(`/api/rfid/leitor/${id}/credencial`);
+  return data;
+};
+
+export const revogarCredencialLeitorRfid = async (id: number): Promise<void> => {
+  await api.delete(`/api/rfid/leitor/${id}/credencial`);
+};
+
+export const definirExclusaoLeitorRfid = async ({ id, permite }: { id: number; permite: boolean }): Promise<void> => {
+  await api.patch(`/api/rfid/leitor/${id}/exclusao`, { permite_exclusao: permite });
+};
+
+export const fetchFuncionariosAssociaveis = async (): Promise<FuncionarioAssociavel[]> => {
+  const { data } = await api.get('/api/rfid/funcionarios-associaveis');
+  return data;
+};
+
+export const fetchHistoricoUsoLeitor = async (id: number, offset = 0): Promise<{ usos: UsoHistoricoLeitor[]; tem_mais: boolean }> => {
+  const { data } = await api.get(`/api/rfid/leitor/${id}/usos`, { params: { offset } });
+  return data;
 };
 

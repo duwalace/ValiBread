@@ -4,11 +4,12 @@ import {
   inserirLeituraRaw,
   buscarEtiquetaPorEpc,
   registrarSinalLeitor,
-  listarLeitoresVinculados,
+  listarLeitoresDisponiveis,
+  buscarIdUsoAtivo,
 } from '../models/rfidModel.js';
 import { inteiroPositivo, salvarOperacaoRfid, validadeIso } from '../services/cadastroRfidService.js';
 import { leitorComSinalRecente, LIMITE_SINAL_LEITOR_SEGUNDOS } from '../services/sinalLeitorService.js';
-import { idRfidValido, notificarResponsavelRfid } from '../services/acessoRfid.js';
+import { idRfidValido, notificarPainelRfid } from '../services/acessoRfid.js';
 
 const normalizarEpcAvulso = (epc) => typeof epc === 'string'
   ? epc.trim().replace(/\s+/g, '').toUpperCase()
@@ -49,7 +50,7 @@ export const registrarLeituraEsp32 = async (req, res) => {
 export const listarHistoricoLeituras = async (req, res) => {
   try {
     const { epc, id_leitor, dataInicio, dataFim, limite } = req.query;
-    const data = await listarLeiturasRaw(req.usuario.id_usuario, { epc, id_leitor, dataInicio, dataFim, limite });
+    const data = await listarLeiturasRaw({ epc, id_leitor, dataInicio, dataFim, limite });
     return res.status(200).json(data);
   } catch (error) {
     return res.status(500).json({ erro: error.message });
@@ -81,13 +82,13 @@ const statusDoLeitor = (leitor) => ({
   limite_offline_segundos: LIMITE_SINAL_LEITOR_SEGUNDOS,
 });
 
-export const consultarLeitoresVinculados = async (req, res) => {
+export const consultarLeitoresDisponiveis = async (_req, res) => {
   try {
-    const leitores = await listarLeitoresVinculados(req.usuario.id_usuario);
+    const leitores = await listarLeitoresDisponiveis();
     return res.json(leitores.map(statusDoLeitor));
   } catch (error) {
-    console.error('[RFID] Falha ao consultar leitores vinculados:', error.code);
-    return res.status(503).json({ erro: 'Não foi possível consultar os leitores vinculados.' });
+    console.error('[RFID] Falha ao consultar leitores:', error.code);
+    return res.status(503).json({ erro: 'Não foi possível consultar os leitores.' });
   }
 };
 
@@ -96,7 +97,7 @@ export const consultarStatusLeitor = async (req, res) => {
     if (!idRfidValido(req.params.id)) {
       return res.status(400).json({ erro: 'ID do leitor inválido.' });
     }
-    const [leitor] = await listarLeitoresVinculados(req.usuario.id_usuario, Number(req.params.id));
+    const [leitor] = await listarLeitoresDisponiveis(Number(req.params.id));
     if (!leitor) return res.status(404).json({ erro: 'Leitor RFID não encontrado.' });
     return res.json(statusDoLeitor(leitor));
   } catch (error) {
@@ -109,7 +110,7 @@ export const consultarStatusLeitor = async (req, res) => {
 export const scanRfid = async (req, res) => {
   try {
     const epcRecebido = req.body?.epc;
-    const { id: idLeitor, responsavel } = req.leitorRfid;
+    const { id: idLeitor } = req.leitorRfid;
     const rssiRecebido = req.body?.rssi ?? null;
 
     // O RC522 fornece UID ISO14443A em bytes; mantemos o campo legado "epc"
@@ -126,7 +127,13 @@ export const scanRfid = async (req, res) => {
       return res.status(400).json({ erro: 'rssi deve ser null ou um número entre -127 e 0.' });
     }
 
-    const leituraRaw = await inserirLeituraRaw(epcNormalizado, idLeitor, rssi, responsavel);
+    let idUso = null;
+    try {
+      idUso = await buscarIdUsoAtivo(idLeitor);
+    } catch (error) {
+      console.warn('[scanRfid] Associação do leitor indisponível:', error.code ?? error.message);
+    }
+    const leituraRaw = await inserirLeituraRaw(epcNormalizado, idLeitor, rssi, idUso);
     const etiquetaExistente = await buscarEtiquetaPorEpc(epcNormalizado);
 
     const payload = {
@@ -145,7 +152,7 @@ export const scanRfid = async (req, res) => {
       console.warn('[scanRfid] Não foi possível atualizar o sinal do leitor:', error.message);
     }
 
-    await notificarResponsavelRfid(responsavel, 'rfid:scan', payload);
+    await notificarPainelRfid('rfid:scan', payload);
 
     return res.status(200).json({
       mensagem: 'Leitura recebida.',

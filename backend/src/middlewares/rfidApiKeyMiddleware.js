@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import supabase from '../config/supabase.js';
-import { PERFIS_RFID, idRfidValido } from '../services/acessoRfid.js';
+import { idRfidValido } from '../services/acessoRfid.js';
 
 export const validarApiKeyRfid = async (req, res, next) => {
   const id = req.get('X-Reader-Id');
@@ -15,15 +15,14 @@ export const validarApiKeyRfid = async (req, res, next) => {
 
   try {
     const { data, error } = await supabase.from('rfid_dispositivo_credencial')
-      .select('id_leitor,id_responsavel,chave_sha256,leitor_rfid(status),usuario(ativo,perfil:perfil!fk_usuario_perfil(nome))')
+      .select('id_leitor,chave_sha256,leitor_rfid(status)')
       .eq('id_leitor', Number(id)).maybeSingle();
     if (error) throw error;
-    if (!data?.chave_sha256 || data.leitor_rfid?.status !== 'ATIVO' ||
-        data.usuario?.ativo !== true || !PERFIS_RFID.includes(data.usuario?.perfil?.nome)) return negar();
+    if (!data?.chave_sha256 || data.leitor_rfid?.status !== 'ATIVO') return negar();
 
     const recebida = createHash('sha256').update(chave).digest();
     if (!timingSafeEqual(recebida, Buffer.from(data.chave_sha256, 'hex'))) return negar();
-    req.leitorRfid = { id: data.id_leitor, responsavel: data.id_responsavel };
+    req.leitorRfid = { id: data.id_leitor };
     return next();
   } catch (error) {
     console.error('[RFID] Falha ao validar credencial:', error.code ?? 'indisponível');

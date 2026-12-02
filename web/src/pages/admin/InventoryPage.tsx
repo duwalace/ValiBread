@@ -19,7 +19,7 @@ import {
   fetchProdutos,
   createLote,
   createPacote,
-  deletePacote,
+  excluirPacoteLogico,
   updatePacoteStatus,
   fetchMovimentacoes,
   fetchLocais,
@@ -65,9 +65,12 @@ const STATUS_CONFIG: Record<PacoteStatus, { label: string; color: string }> = {
   EM_ESTOQUE:  { label: "Em Estoque",  color: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" },
   SEPARADO:    { label: "Separado",    color: "bg-amber-500/10 text-amber-700 dark:text-amber-200 border-amber-500/30" },
   EXPEDIDO:    { label: "Expedido",    color: "bg-sky-500/10 text-sky-700 dark:text-sky-200 border-sky-500/30" },
+  EXCLUIDO:    { label: "Excluído",    color: "bg-muted text-muted-foreground border-border" },
 };
 
-const ALL_STATUSES = Object.entries(STATUS_CONFIG) as [PacoteStatus, { label: string; color: string }][];
+// "Excluído" não é uma escolha do seletor: a exclusão lógica tem confirmação e motivo próprios.
+const ALL_STATUSES = (Object.entries(STATUS_CONFIG) as [PacoteStatus, { label: string; color: string }][])
+  .filter(([status]) => status !== "EXCLUIDO");
 
 const obterSituacaoValidade = (data?: string) => {
   if (!data) return { texto: "—", classe: "text-muted-foreground", detalhe: "" };
@@ -98,7 +101,10 @@ export function InventoryPage() {
   const [pacoteParaTransferir, setPacoteParaTransferir] = useState<Pacote | null>(null);
   const [localDestino, setLocalDestino] = useState("");
   const podeGerenciar = role === "Admin" || role === "Gerente";
-  const podeExcluir = role === "Admin";
+  // Exclusão lógica: Administrador e Gerente. A restauração fica com o Administrador (Histórico RFID).
+  const podeExcluir = role === "Admin" || role === "Gerente";
+  const [motivoExclusao, setMotivoExclusao] = useState("");
+  const motivoExclusaoValido = [...motivoExclusao.trim()].length >= 8 && [...motivoExclusao.trim()].length <= 500;
   // Mapa de status local para feedback otimista imediato por linha
   const [localStatus, setLocalStatus] = useState<Record<number, PacoteStatus>>({});
 
@@ -219,10 +225,10 @@ export function InventoryPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: deletePacote,
+    mutationFn: excluirPacoteLogico,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pacotes'] });
-      toast.success("Pacote excluído com sucesso");
+      toast.success("Pacote excluído. O registro continua no histórico.");
     },
     onError: (err: any) => toast.error(err.response?.data?.erro || "Erro ao excluir pacote"),
   });
@@ -253,8 +259,9 @@ export function InventoryPage() {
 
   const confirmarExclusao = () => {
     if (pacoteParaExcluir === null) return;
-    deleteMutation.mutate(pacoteParaExcluir, {
-      onSettled: () => setPacoteParaExcluir(null),
+    if (!motivoExclusaoValido) return;
+    deleteMutation.mutate({ id: pacoteParaExcluir, motivo: motivoExclusao.trim() }, {
+      onSuccess: () => { setPacoteParaExcluir(null); setMotivoExclusao(""); },
     });
   };
 
@@ -922,19 +929,26 @@ export function InventoryPage() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={podeExcluir && pacoteParaExcluir !== null} onOpenChange={(aberto) => { if (!aberto && !deleteMutation.isPending) setPacoteParaExcluir(null); }}>
+      <AlertDialog open={podeExcluir && pacoteParaExcluir !== null} onOpenChange={(aberto) => { if (!aberto && !deleteMutation.isPending) { setPacoteParaExcluir(null); setMotivoExclusao(""); } }}>
         <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir pacote #{pacoteParaExcluir}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Essa ação remove o pacote do estoque. Para preservar a rastreabilidade, o sistema não permitirá a exclusão se houver movimentações registradas ou uma etiqueta RFID ativa vinculada.
+              O pacote sai do estoque, dos indicadores e dos alertas, e a etiqueta RFID fica inativa.
+              O registro, o produto e o histórico continuam preservados. Só o Administrador pode restaurar.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="motivo-exclusao">Motivo da exclusão</Label>
+            <Textarea id="motivo-exclusao" maxLength={500} value={motivoExclusao} disabled={deleteMutation.isPending}
+              placeholder="Ex. Embalagem danificada no recebimento" onChange={(evento) => setMotivoExclusao(evento.target.value)} />
+            <p className="text-xs text-muted-foreground">Entre 8 e 500 caracteres. Fica registrado na auditoria.</p>
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteMutation.isPending}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
-              onClick={confirmarExclusao}
-              disabled={deleteMutation.isPending}
+              onClick={(evento) => { evento.preventDefault(); confirmarExclusao(); }}
+              disabled={deleteMutation.isPending || !motivoExclusaoValido}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteMutation.isPending ? "Excluindo..." : "Confirmar exclusão"}

@@ -14,6 +14,8 @@ import {
   getMenuTipoMovimentacao,
   getMenuPerdas,
   getMenuPerdasPeriodo,
+  getMenuFormatoExportacao,
+  formatosExportacao,
   getErroMessage,
   getSucessoMessage,
   getInfoMessage,
@@ -31,7 +33,7 @@ import {
   resumoPerdas,
 } from './queries.js';
 
-import { gerarPlanilha } from './exporter.js';
+import { gerarExportacao } from './exporter.js';
 
 let produtosCached = null;
 let produtosCacheTimestamp = null;
@@ -58,6 +60,7 @@ export class ChatbotSession {
       diasRiscoSelecionado: null, // período selecionado no menu de risco (3, 5 ou 7)
     };
     this.opcoesAtuais = getMenuPrincipal().options;
+    this.opcoesAntesDeExportar = null;
   }
 
   setMenu(menu) {
@@ -70,32 +73,52 @@ export class ChatbotSession {
     this.state.produtoSelecionado = null;
     this.state.tipoMovimentacao = null;
     this.state.diasRiscoSelecionado = null;
+    this.opcoesAntesDeExportar = null;
   }
 
   async processarEntrada(entrada) {
     try {
+      let formato;
+      if (this.opcoesAntesDeExportar) {
+        formato = formatosExportacao.get(entrada);
+        if (entrada !== '0' && !formato) {
+          return { ...getErroMessage(), options: this.opcoesAtuais };
+        }
+        this.opcoesAtuais = this.opcoesAntesDeExportar;
+        this.opcoesAntesDeExportar = null;
+        if (entrada === '0') {
+          return { message: 'Exportação cancelada.', options: this.opcoesAtuais };
+        }
+        entrada = '*';
+      } else if (entrada === '*' && this.opcoesAtuais.some(({ key }) => key === '*')) {
+        const menu = getMenuFormatoExportacao();
+        this.opcoesAntesDeExportar = this.opcoesAtuais;
+        this.opcoesAtuais = menu.options;
+        return menu;
+      }
+
       let result = null;
       switch (this.state.menu) {
         case 'principal':
           result = await this.handleMenuPrincipal(entrada);
           break;
         case 'quantidade':
-          result = await this.handleMenuQuantidade(entrada);
+          result = await this.handleMenuQuantidade(entrada, formato);
           break;
         case 'risco':
-          result = await this.handleMenuRisco(entrada);
+          result = await this.handleMenuRisco(entrada, formato);
           break;
         case 'movimentacao':
-          result = await this.handleMenuMovimentacao(entrada);
+          result = await this.handleMenuMovimentacao(entrada, formato);
           break;
         case 'movimentacao_produto':
           result = await this.handleMenuMovimentacaoProduto(entrada);
           break;
         case 'movimentacao_tipo':
-          result = await this.handleMenuMovimentacaoTipo(entrada);
+          result = await this.handleMenuMovimentacaoTipo(entrada, formato);
           break;
         case 'perdas':
-          result = await this.handleMenuPerdas(entrada);
+          result = await this.handleMenuPerdas(entrada, formato);
           break;
         case 'perdas_periodo':
           result = await this.handleMenuPerdasPeriodo(entrada);
@@ -121,6 +144,14 @@ export class ChatbotSession {
     return getMenuPrincipal();
   }
 
+  async exportarRelatorio(dados, nomeArquivo, titulo, formato) {
+    const exportacao = await gerarExportacao(dados, nomeArquivo, titulo, this.id_usuario, formato);
+    return {
+      ...getSucessoMessage(`Relatório em ${formato} gerado com sucesso!`),
+      exportacao,
+    };
+  }
+
   async handleMenuPrincipal(entrada) {
     switch (entrada) {
       case '0':
@@ -144,7 +175,7 @@ export class ChatbotSession {
     }
   }
 
-  async handleMenuQuantidade(entrada) {
+  async handleMenuQuantidade(entrada, formato) {
     const produtos = this.state.produtosDisponiveis;
 
     if (entrada === '0') {
@@ -157,11 +188,7 @@ export class ChatbotSession {
       if (dados.length === 0) {
         return getInfoMessage('Nenhum produto com estoque ativo encontrado.');
       }
-      const exportacao = await gerarPlanilha(dados, 'quantidade_todos_produtos', 'Quantidade por Produto', this.id_usuario);
-      return { 
-        ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        exportacao
-      };
+      return this.exportarRelatorio(dados, 'quantidade_todos_produtos', 'Quantidade por Produto', formato);
     }
 
     const indice = parseInt(entrada, 10) - 1;
@@ -180,7 +207,7 @@ export class ChatbotSession {
     return { message: msg, options: getMenuQuantidade(produtos).options };
   }
 
-  async handleMenuRisco(entrada) {
+  async handleMenuRisco(entrada, formato) {
     const faixasMap = { '1': 3, '2': 5, '3': 7 };
 
     if (entrada === '0') {
@@ -195,16 +222,12 @@ export class ChatbotSession {
       if (dados.length === 0) {
         return getInfoMessage(`Nenhum lote em risco nos próximos ${diasParaExportar} dias.`);
       }
-      const exportacao = await gerarPlanilha(
+      return this.exportarRelatorio(
         dados,
         `risco_vencimento_${diasParaExportar}_dias`,
         `Produtos em Risco (${diasParaExportar} dias)`,
-        this.id_usuario
+        formato,
       );
-      return { 
-        ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        exportacao
-      };
     }
 
     const dias = faixasMap[entrada];
@@ -228,7 +251,7 @@ export class ChatbotSession {
     return { message: msg.trim(), options: getMenuRisco(dias).options };
   }
 
-  async handleMenuMovimentacao(entrada) {
+  async handleMenuMovimentacao(entrada, formato) {
     if (entrada === '0') {
       this.voltarMenuPrincipal();
       return getMenuPrincipal();
@@ -237,11 +260,7 @@ export class ChatbotSession {
     if (entrada === '*') {
       const dados = await resumoEntradasSaidasPorProduto();
       if (dados.length === 0) return getInfoMessage('Nenhuma movimentação registrada.');
-      const exportacao = await gerarPlanilha(dados, 'entradas_saidas_por_produto', 'Entradas e Saídas', this.id_usuario);
-      return { 
-        ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        exportacao
-      };
+      return this.exportarRelatorio(dados, 'entradas_saidas_por_produto', 'Entradas e Saídas', formato);
     }
 
     if (entrada === '1') {
@@ -282,7 +301,7 @@ export class ChatbotSession {
     return getMenuTipoMovimentacao(produto.nome);
   }
 
-  async handleMenuMovimentacaoTipo(entrada) {
+  async handleMenuMovimentacaoTipo(entrada, formato) {
     const produto = this.state.produtoSelecionado;
     const tiposMap = { '1': 'ENTRADA', '2': 'SAÍDA', '3': 'TODOS' };
 
@@ -303,11 +322,7 @@ export class ChatbotSession {
 
       if (dadosFlat.length === 0) return getInfoMessage('Nenhuma movimentação encontrada para este filtro.');
       
-      const exportacao = await gerarPlanilha(dadosFlat, `movimentacao_${produto.nome}_${tipo}`, `${produto.nome} — ${tipo}`, this.id_usuario);
-      return { 
-        ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        exportacao
-      };
+      return this.exportarRelatorio(dadosFlat, `movimentacao_${produto.nome}_${tipo}`, `${produto.nome} - ${tipo}`, formato);
     }
 
     const tipo = tiposMap[entrada];
@@ -331,7 +346,7 @@ export class ChatbotSession {
     return { message: msg.trim(), options: getMenuTipoMovimentacao(produto.nome).options };
   }
 
-  async handleMenuPerdas(entrada) {
+  async handleMenuPerdas(entrada, formato) {
     if (entrada === '0') {
       this.voltarMenuPrincipal();
       return getMenuPrincipal();
@@ -374,11 +389,7 @@ export class ChatbotSession {
         mensagem: a.mensagem ?? '-',
         data_perda: new Date(a.data_hora).toLocaleDateString('pt-BR'),
       }));
-      const exportacao = await gerarPlanilha(dadosFlat, 'perdas', 'Perdas', this.id_usuario);
-      return { 
-        ...getSucessoMessage(`Planilha gerada com sucesso!`),
-        exportacao
-      };
+      return this.exportarRelatorio(dadosFlat, 'perdas', 'Perdas', formato);
     }
 
     return getErroMessage();
@@ -419,7 +430,7 @@ export class ChatbotSession {
     });
     
     if (perdasFiltradas.length > 10) {
-      msg += `... e mais ${perdasFiltradas.length - 10} pacotes. Exportar a planilha para ver todos.`;
+      msg += `... e mais ${perdasFiltradas.length - 10} pacotes. Volte ao menu de perdas para exportar todas as perdas.`;
     }
 
     return { message: msg.trim(), options: getMenuPerdasPeriodo().options };

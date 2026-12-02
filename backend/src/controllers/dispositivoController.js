@@ -1,16 +1,43 @@
 /**
  * Endpoints do leitor RFID físico (ESP32).
  * As operações compostas são executadas por funções transacionais no PostgreSQL.
+ * Toda operação de estoque exige uma associação vigente entre o leitor e um funcionário.
  */
 import supabase from '../config/supabase.js';
 import {
+  contextoRequisicao,
   criarDispositivoService,
+  obterCodigoErroRfid,
   obterStatusErroRfid,
 } from '../services/dispositivoService.js';
+import { idRfidValido } from '../services/acessoRfid.js';
 
 const dispositivoService = criarDispositivoService(supabase);
 
 const normalizarEpc = (epc) => String(epc ?? '').trim().toUpperCase();
+const diaBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const lerEpc = (valor) => {
+  if (typeof valor !== 'string') return null;
+  const epc = normalizarEpc(valor);
+  return /^(?:[0-9A-F]{2}){4,32}$/.test(epc) ? epc : null;
+};
+const OPERACOES_CONSULTA = ['leitura', 'saida', 'exclusao'];
+const EM_ARMAZENAMENTO = ['EM_ESTOQUE', 'SEPARADO'];
+const PERFIS_EXCLUSAO = ['Administrador', 'Gerente'];
+
+/** Recusa padronizada: o firmware lê `codigo`; a auditoria recebe o motivo. */
+const recusar = (res, status, codigo, erro, detalhes = {}) => {
+  res.locals.auditoria = { ...res.locals.auditoria, ...detalhes, resultado: 'RECUSADA', motivo: codigo };
+  return res.status(status).json({ erro, codigo });
+};
+
+const registrarContextoUso = (res, uso) => {
+  if (!uso) return;
+  res.locals.auditoria = {
+    ...res.locals.auditoria,
+    id_usuario: uso.id_usuario, id_uso_leitor: uso.id_uso, operador: uso.operador, setor: uso.setor,
+  };
+};
 
 export const cadastrar = async (req, res) => {
   try {
@@ -46,52 +73,112 @@ export const cadastrar = async (req, res) => {
   }
 };
 
+/**
+ * POST /api/rfid/dispositivo/consultar
+ * Body: { epc, operacao?: 'leitura' | 'saida' | 'exclusao' } — `exclusao: true` continua aceito.
+ * Para saída e exclusão, valida a associação vigente antes de o LCD pedir confirmação.
+ */
 export const consultar = async (req, res) => {
   try {
-    const { epc } = req.body ?? {};
-    if (typeof epc !== 'string' || !epc.trim()) {
-      return res.status(400).json({ erro: 'Campo epc é obrigatório.' });
+    const epc = lerEpc(req.body?.epc);
+    const operacao = req.body?.operacao ?? (req.body?.exclusao === true ? 'exclusao' : 'leitura');
+    if (!epc || !OPERACOES_CONSULTA.includes(operacao)) {
+      return res.status(400).json({ erro: 'Informe um EPC ou UID hexadecimal válido e a operação.' });
+    }
+    res.locals.auditoria = { epc, operacao };
+
+    const etiqueta = await dispositivoService.consultar(epc);
+    const pacote = etiqueta?.pacote;
+    if (!pacote) {
+      return recusar(res, 404, 'TAG_SEM_VINCULO', 'Registro não encontrado.');
+    }
+    res.locals.auditoria = {
+      ...res.locals.auditoria, id_pacote: pacote.id_pacote, id_rfid: etiqueta.id_rfid,
+      produto: pacote.lote?.produto?.nome ?? null,
+    };
+
+    const uso = await dispositivoService.buscarUsoAtivo(req.leitorRfid.id);
+    registrarContextoUso(res, uso);
+    if (operacao !== 'leitura') {
+      if (!uso) {
+        return recusar(res, 403, 'SEM_ASSOCIACAO', 'Associe este leitor a um funcionário na página Leitores RFID.');
+      }
+      if (!uso.funcionario_ativo) {
+        return recusar(res, 403, 'FUNCIONARIO_INATIVO', 'O funcionário associado ao leitor está inativo.');
+      }
+      if (operacao === 'exclusao') {
+        if (!(await dispositivoService.buscarPermissaoExclusao(req.leitorRfid.id))) {
+          return recusar(res, 403, 'EXCLUSAO_NAO_PERMITIDA', 'Este leitor não tem autorização para exclusões.');
+        }
+        if (!PERFIS_EXCLUSAO.includes(uso.perfil)) {
+          return recusar(res, 403, 'SEM_PERMISSAO', 'O funcionário associado não tem permissão para excluir.');
+        }
+      }
+      if (pacote.status === 'EXCLUIDO') {
+        return recusar(res, 409, 'JA_EXCLUIDO', 'Este pacote já foi excluído.');
+      }
+      if (!EM_ARMAZENAMENTO.includes(pacote.status)) {
+        return recusar(res, 409, 'FORA_DO_ESTOQUE', 'O pacote não está em estoque.');
+      }
     }
 
-    const epcNorm = normalizarEpc(epc);
-    const etiqueta = await dispositivoService.consultar(epcNorm);
-
-    if (!etiqueta) {
-      return res.status(404).json({ erro: 'Registro não encontrado.' });
-    }
-
-    const pacote = etiqueta.pacote;
-    const lote = pacote?.lote;
-    const produto = lote?.produto;
-
+    // O timestamp sem fuso das movimentações é gravado em UTC.
+    const primeiraEntrada = pacote.movimentacao_estoque?.[0]?.data_hora;
     return res.status(200).json({
-      epc: epcNorm,
-      produto: produto?.nome ?? 'N/D',
-      quantidade: pacote?.quantidade ?? 0,
-      setor: pacote?.local_armazenamento?.localizacao ?? pacote?.setor ?? 'N/D',
-      lote: pacote?.local_armazenamento?.codigo ?? lote?.codigo_lote ?? 'N/D',
-      situacao: pacote?.status ?? 'N/D',
+      epc: etiqueta.epc,
+      id_rfid: etiqueta.id_rfid,
+      id_pacote: pacote.id_pacote,
+      produto: pacote.lote?.produto?.nome ?? null,
+      quantidade: pacote.quantidade,
+      setor: pacote.setor ?? pacote.local_armazenamento?.localizacao ?? null,
+      lote: pacote.lote_fabricacao?.trim() || pacote.local_armazenamento?.codigo || pacote.lote?.codigo_lote || null,
+      data_entrada: primeiraEntrada ? diaBrasilia.format(new Date(primeiraEntrada + 'Z')) : null,
+      data_validade: pacote.lote?.data_validade ?? null,
+      situacao: pacote.status,
+      ...(uso && operacao !== 'leitura' ? { id_uso: uso.id_uso, operador: uso.operador, setor_uso: uso.setor } : {}),
     });
   } catch (error) {
-    console.error('[dispositivoController.consultar]', error.message);
-    return res.status(500).json({ erro: error.message });
+    console.error('[RFID] Falha na consulta pelo leitor:', error.code ?? 'indisponível');
+    return res.status(500).json({ erro: 'Não foi possível consultar o registro RFID.' });
   }
 };
 
-export const registrarSaida = async (req, res) => {
+const confirmarOperacao = (operacao) => async (req, res) => {
+  const { epc: valorEpc, id_rfid, id_pacote, id_uso, confirmado } = req.body ?? {};
+  const epc = lerEpc(valorEpc);
+  if (!epc || !idRfidValido(id_rfid) || !idRfidValido(id_pacote) || confirmado !== true) {
+    return res.status(400).json({ erro: 'Informe o registro consultado e confirme a operação.' });
+  }
+  if (!idRfidValido(id_uso)) {
+    return res.status(400).json({
+      erro: 'Consulte a etiqueta com o leitor associado antes de confirmar.', codigo: 'SEM_ASSOCIACAO',
+    });
+  }
+  res.locals.auditoria = {
+    epc, id_rfid: Number(id_rfid), id_pacote: Number(id_pacote), id_uso_leitor: Number(id_uso), operacao,
+  };
   try {
-    const { epc } = req.body ?? {};
-    if (typeof epc !== 'string' || !epc.trim()) {
-      return res.status(400).json({ erro: 'Campo epc é obrigatório.' });
-    }
-
-    const resultado = await dispositivoService.registrarSaida(normalizarEpc(epc));
-    return res.status(200).json({
-      mensagem: 'Saída registrada com sucesso.',
-      ...resultado,
-    });
+    const selecao = { epc, idRfid: Number(id_rfid), idPacote: Number(id_pacote), idUso: Number(id_uso) };
+    const resultado = operacao === 'exclusao'
+      ? await dispositivoService.excluirPacote(selecao, req.leitorRfid, contextoRequisicao(req))
+      : await dispositivoService.registrarSaida(selecao, req.leitorRfid);
+    res.locals.auditoria = {
+      ...res.locals.auditoria, operador: resultado?.operador, setor: resultado?.setor,
+      produto: resultado?.produto, repetida: resultado?.repetida === true, resultado: 'CONCLUIDA',
+    };
+    return res.status(200).json(resultado);
   } catch (error) {
-    console.error('[dispositivoController.registrarSaida]', error.message);
-    return res.status(obterStatusErroRfid(error)).json({ erro: error.message });
+    const status = obterStatusErroRfid(error);
+    if (status === 500) {
+      console.error('[RFID] Falha na operação pelo leitor:', error.code ?? 'indisponível');
+      res.locals.auditoria = { ...res.locals.auditoria, resultado: 'FALHA' };
+      return res.status(status).json({ erro: 'Não foi possível concluir a operação RFID.' });
+    }
+    return recusar(res, status, obterCodigoErroRfid(error) ?? 'RECUSADA', error.message);
   }
 };
+
+export const registrarSaida = confirmarOperacao('saida');
+export const excluirPacote = confirmarOperacao('exclusao');
+/** @deprecated Mantido para compatibilidade de importação: a exclusão agora é lógica. */
+export const excluirVinculo = excluirPacote;

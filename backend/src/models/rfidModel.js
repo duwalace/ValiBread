@@ -1,9 +1,9 @@
 import supabase from '../config/supabase.js';
 
-export const listarLeitoresVinculados = async (responsavel, id) => {
+export const listarLeitoresDisponiveis = async (id) => {
   let consulta = supabase.from('rfid_dispositivo_credencial')
     .select('leitor_rfid!inner(id_leitor,codigo_equipamento,localizacao,status,ultimo_sinal_em)')
-    .eq('id_responsavel', responsavel).order('id_leitor');
+    .not('chave_sha256', 'is', null).order('id_leitor');
   if (id !== undefined) consulta = consulta.eq('id_leitor', id);
   const { data, error } = await consulta;
   if (error) throw error;
@@ -215,11 +215,10 @@ export const atualizarStatusPacote = async (id_pacote, novoStatus) => {
 // LEITURA RFID RAW
 // ─────────────────────────────────────────────
 
-export const listarLeiturasRaw = async (responsavel, filtros = {}) => {
+export const listarLeiturasRaw = async (filtros = {}) => {
   let query = supabase
     .from('leitura_rfid_raw')
-    .select('*, leitor_rfid ( codigo_equipamento, localizacao )')
-    .eq('id_responsavel', responsavel)
+    .select('id_leitura, epc, id_leitor, data_hora, rssi, leitor_rfid ( codigo_equipamento, localizacao )')
     .order('data_hora', { ascending: false });
 
   if (filtros.epc) query = query.ilike('epc', `%${filtros.epc}%`);
@@ -234,11 +233,19 @@ export const listarLeiturasRaw = async (responsavel, filtros = {}) => {
   return data;
 };
 
-export const inserirLeituraRaw = async (epc, id_leitor, rssi, id_responsavel) => {
+export const buscarIdUsoAtivo = async (id_leitor) => {
+  const { data, error } = await supabase.from('rfid_uso_leitor')
+    .select('id_uso').eq('id_leitor', id_leitor).is('encerrado_em', null).maybeSingle();
+  if (error) throw error;
+  return data?.id_uso ?? null;
+};
+
+// A leitura bruta fica separada das operações concluídas, mas aponta a associação vigente.
+export const inserirLeituraRaw = async (epc, id_leitor, rssi, id_uso_leitor = null) => {
   const { data, error } = await supabase
     .from('leitura_rfid_raw')
-    .insert([{ epc, id_leitor, rssi, id_responsavel }])
-    .select()
+    .insert([{ epc, id_leitor, rssi, ...(id_uso_leitor ? { id_uso_leitor } : {}) }])
+    .select('id_leitura, epc, id_leitor, data_hora, rssi')
     .single();
   if (error) throw new Error(`Erro ao inserir leitura raw: ${error.message}`);
   return data;

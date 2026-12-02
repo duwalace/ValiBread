@@ -132,6 +132,7 @@ export const listarPacotes = async (filtros = {}) => {
       status,
       quantidade,
       setor,
+      excluido_em,
       local_armazenamento ( id_local, codigo, localizacao, ativo ),
       lote ( id_lote, codigo_lote, data_validade, status, produto ( nome ) ),
       rfid_etiqueta ( id_rfid, epc, status, data_associacao )
@@ -139,7 +140,9 @@ export const listarPacotes = async (filtros = {}) => {
     .order('id_pacote', { ascending: false });
 
   if (filtros.id_lote) query = query.eq('id_lote', filtros.id_lote);
+  // Pacotes excluídos logicamente só aparecem quando pedidos explicitamente.
   if (filtros.status)  query = query.eq('status', filtros.status);
+  else query = query.neq('status', 'EXCLUIDO');
   if (filtros.id_local) query = query.eq('id_local', filtros.id_local);
   if (filtros.emArmazenamento) query = query.in('status', ['EM_ESTOQUE', 'SEPARADO']);
   if (filtros.intervalo) query = query.range(...filtros.intervalo);
@@ -211,16 +214,16 @@ export const deletarPacote = async (id) => {
 
 export const listarAlertas = async (filtros = {}) => {
   let query = supabase
-    .from('alerta')
-    .select('*, lote ( id_lote, codigo_lote, produto ( nome ) )')
+    .rpc('alertas_visiveis_estoque', {}, { get: true, count: 'exact' })
+    .select('*, lote ( id_lote, codigo_lote, data_validade, produto ( nome ) )')
     .order('data_hora', { ascending: false });
 
   if (filtros.tipo_alerta) query = query.eq('tipo_alerta', filtros.tipo_alerta);
   if (filtros.id_lote) query = query.eq('id_lote', filtros.id_lote);
 
-  const { data, error } = await query;
+  const { data, count, error } = await query;
   if (error) throw new Error(`Erro ao listar alertas: ${error.message}`);
-  return data;
+  return { registros: data ?? [], total: count ?? data?.length ?? 0 };
 };
 
 

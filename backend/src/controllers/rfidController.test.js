@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../models/rfidModel.js', () => ({
   listarLeiturasRaw: vi.fn(),
   buscarLeitorPorId: vi.fn(),
-  listarLeitoresVinculados: vi.fn(),
+  listarLeitoresDisponiveis: vi.fn(),
   inserirLeituraRaw: vi.fn(),
   buscarEtiquetaPorEpc: vi.fn(),
   associarEtiqueta: vi.fn(),
   registrarSinalLeitor: vi.fn(),
+  buscarIdUsoAtivo: vi.fn(),
 }));
 
 vi.mock('../models/estoqueModel.js', () => ({
@@ -25,6 +26,7 @@ vi.mock('../server.js', () => ({
 
 import {
   buscarLeitorPorId,
+  buscarIdUsoAtivo,
   inserirLeituraRaw,
   buscarEtiquetaPorEpc,
   registrarSinalLeitor,
@@ -78,7 +80,7 @@ describe('cadastro RFID pelo operador', () => {
 });
 
 describe('scanRfid — recebimento de leitura do ESP32', () => {
-  const leitorRfid = { id: 1, responsavel: 17 };
+  const leitorRfid = { id: 1 };
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -102,6 +104,7 @@ describe('scanRfid — recebimento de leitura do ESP32', () => {
 
     inserirLeituraRaw.mockResolvedValue(leituraRaw);
     buscarEtiquetaPorEpc.mockResolvedValue(null);
+    buscarIdUsoAtivo.mockResolvedValue(14);
 
     await scanRfid({
       body: { epc: 'a1 b2 c3 d4', rssi: null }, leitorRfid,
@@ -117,10 +120,11 @@ describe('scanRfid — recebimento de leitura do ESP32', () => {
       pacote: null,
     };
 
-    expect(inserirLeituraRaw).toHaveBeenCalledWith('A1B2C3D4', 1, null, 17);
+    // A leitura bruta aponta a associação vigente do leitor, sem movimentar o estoque.
+    expect(inserirLeituraRaw).toHaveBeenCalledWith('A1B2C3D4', 1, null, 14);
     expect(buscarEtiquetaPorEpc).toHaveBeenCalledWith('A1B2C3D4');
     expect(registrarSinalLeitor).toHaveBeenCalledWith(1);
-    expect(io.to).toHaveBeenCalledExactlyOnceWith('rfid:usuario:17');
+    expect(io.to).toHaveBeenCalledExactlyOnceWith('rfid:painel');
     expect(emitir).toHaveBeenCalledWith('rfid:scan', payloadEsperado);
     expect(io.emit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);

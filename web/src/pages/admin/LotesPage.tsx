@@ -8,8 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { atualizarLocal, criarLocal, fetchHistoricoLocais, fetchLocais, fetchPacotesDoLocal, type LocalArmazenamento } from "@/lib/adminService";
+import { useAuth } from "@/contexts/AuthContext";
+import { atualizarLocal, criarLocal, fetchHistoricoLocais, fetchLocais, fetchPacotesDoLocal, restaurarPacote, type EventoArmazenamento, type LocalArmazenamento } from "@/lib/adminService";
 
 const tamanhoPagina = 50;
 const formularioVazio = { codigo: "", localizacao: "" };
@@ -18,14 +20,23 @@ const nomesAcoes: Record<string, string> = {
   CADASTRO: "Cadastro",
   ASSOCIACAO: "Associação",
   TRANSFERENCIA: "Transferência",
+  EXCLUSAO: "Exclusão",
+  RESTAURACAO: "Restauração",
 };
+type FiltroHistorico = "EXCLUSAO" | "RESTAURACAO" | undefined;
 
 export function LotesPage() {
+  const { user, role } = useAuth();
+  const administrador = role === "Admin";
+  const [restaurando, setRestaurando] = useState<EventoArmazenamento | null>(null);
+  const [motivoRestauracao, setMotivoRestauracao] = useState("");
+  const motivoRestauracaoValido = [...motivoRestauracao.trim()].length >= 8 && [...motivoRestauracao.trim()].length <= 500;
   const queryClient = useQueryClient();
   const [aba, setAba] = useState("locais");
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [dados, setDados] = useState(formularioVazio);
   const [pagina, setPagina] = useState(0);
+  const [acaoHistorico, setAcaoHistorico] = useState<FiltroHistorico>();
   const [localConsultado, setLocalConsultado] = useState<LocalArmazenamento | null>(null);
   const [paginaProdutos, setPaginaProdutos] = useState(0);
   const locais = useQuery({
@@ -33,9 +44,9 @@ export function LotesPage() {
     queryFn: () => fetchLocais(true),
   });
   const historico = useQuery({
-    queryKey: ["locais", "historico", pagina],
-    queryFn: () => fetchHistoricoLocais(pagina * tamanhoPagina),
-    enabled: aba === "historico",
+    queryKey: ["locais", "historico", user?.id, acaoHistorico, pagina],
+    queryFn: () => fetchHistoricoLocais(pagina * tamanhoPagina, acaoHistorico),
+    enabled: aba === "historico" && !!user,
   });
   const produtosDoLocal = useQuery({
     queryKey: ["pacotes", "local", localConsultado?.id_local, paginaProdutos],
@@ -81,11 +92,31 @@ export function LotesPage() {
     }
   };
 
+  const restaurar = useMutation({
+    mutationFn: restaurarPacote,
+    onSuccess: async () => {
+      toast.success("Pacote restaurado ao estoque.");
+      setRestaurando(null);
+      setMotivoRestauracao("");
+      await queryClient.invalidateQueries({ queryKey: ["locais", "historico"] });
+      await queryClient.invalidateQueries({ queryKey: ["pacotes"] });
+    },
+    onError: (erro) => {
+      const mensagem = isAxiosError<{ erro?: string }>(erro) ? erro.response?.data?.erro : undefined;
+      toast.error(mensagem || "Não foi possível restaurar o pacote.");
+    },
+  });
+
+  const filtrarHistorico = (acao?: FiltroHistorico) => {
+    setAcaoHistorico(acao);
+    setPagina(0);
+  };
+
   return (
     <div className="space-y-6">
       <header className="border-b border-border pb-5">
         <h2 className="text-2xl font-semibold tracking-tight">Gerenciamento de lotes</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Gerencie os espaços físicos de armazenamento e consulte o histórico de cadastros RFID.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Gerencie os espaços físicos de armazenamento e consulte o histórico RFID.</p>
       </header>
 
       <Tabs value={aba} onValueChange={setAba}>
@@ -154,7 +185,15 @@ export function LotesPage() {
         </TabsContent>
 
         <TabsContent value="historico" className="space-y-3">
-          <section aria-label="Histórico de cadastros RFID" className="rounded-xl border bg-card">
+          <div role="group" aria-label="Filtrar ações RFID" className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant={acaoHistorico ? "outline" : "default"} aria-pressed={acaoHistorico === undefined}
+              onClick={() => filtrarHistorico()}>Todos</Button>
+            <Button type="button" size="sm" variant={acaoHistorico === "EXCLUSAO" ? "default" : "outline"} aria-pressed={acaoHistorico === "EXCLUSAO"}
+              onClick={() => filtrarHistorico("EXCLUSAO")}>Exclusões</Button>
+            <Button type="button" size="sm" variant={acaoHistorico === "RESTAURACAO" ? "default" : "outline"} aria-pressed={acaoHistorico === "RESTAURACAO"}
+              onClick={() => filtrarHistorico("RESTAURACAO")}>Restaurações</Button>
+          </div>
+          <section aria-label="Histórico de ações RFID" className="rounded-xl border bg-card">
             {historico.isPending ? <p className="p-4 text-sm text-muted-foreground" role="status">Carregando histórico...</p>
               : historico.isError ? (
                 <div className="flex flex-wrap items-center gap-3 p-4 text-sm" role="alert">
@@ -167,8 +206,10 @@ export function LotesPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Data e hora</TableHead><TableHead>Ação</TableHead><TableHead>Responsável</TableHead>
-                        <TableHead>EPC</TableHead><TableHead>Produto</TableHead><TableHead>Quantidade</TableHead>
+                        <TableHead>Leitor</TableHead><TableHead>Setor do leitor</TableHead>
+                        <TableHead>EPC</TableHead><TableHead>Pacote</TableHead><TableHead>Produto</TableHead><TableHead>Quantidade</TableHead>
                         <TableHead>Validade</TableHead><TableHead>Origem</TableHead><TableHead>Local</TableHead>
+                        {administrador && <TableHead><span className="sr-only">Ações</span></TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -177,12 +218,26 @@ export function LotesPage() {
                           <TableCell className="whitespace-nowrap">{dataHora.format(new Date(evento.data_hora))}</TableCell>
                           <TableCell>{nomesAcoes[evento.acao] ?? evento.acao}</TableCell>
                           <TableCell>{evento.operador ?? "—"}</TableCell>
-                          <TableCell className="font-mono">{evento.epc ?? "—"}</TableCell>
-                          <TableCell>{evento.produto}</TableCell>
-                          <TableCell>{evento.quantidade}</TableCell>
+                          <TableCell>{evento.id_leitor == null ? "—" : `#${evento.id_leitor}`}</TableCell>
+                          <TableCell>{evento.setor_leitor ?? "—"}</TableCell>
+                          <TableCell>
+                            <span className="font-mono">{evento.epc ?? "—"}</span>
+                            {evento.id_rfid != null && <span className="block text-xs text-muted-foreground">Etiqueta #{evento.id_rfid}</span>}
+                          </TableCell>
+                          <TableCell>{evento.id_pacote == null ? "—" : `#${evento.id_pacote}`}</TableCell>
+                          <TableCell>{evento.produto ?? "—"}</TableCell>
+                          <TableCell>{evento.quantidade ?? "—"}</TableCell>
                           <TableCell>{evento.data_validade?.split("-").reverse().join("/") ?? "—"}</TableCell>
                           <TableCell>{[evento.codigo_local_origem, evento.localizacao_origem].filter(Boolean).join(" — ") || "—"}</TableCell>
                           <TableCell>{[evento.codigo_local, evento.localizacao].filter(Boolean).join(" — ") || "—"}</TableCell>
+                          {administrador && (
+                            <TableCell>
+                              {evento.acao === "EXCLUSAO" && evento.situacao_pacote === "EXCLUIDO" && (
+                                <Button size="sm" variant="outline" onClick={() => setRestaurando(evento)}
+                                  aria-label={`Restaurar pacote #${evento.id_pacote}`}>Restaurar</Button>
+                              )}
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))}
                     </TableBody>
@@ -243,6 +298,28 @@ export function LotesPage() {
               <Button size="sm" variant="outline" disabled={!produtosDoLocal.data?.temMais} onClick={() => setPaginaProdutos((atual) => atual + 1)}>Próxima</Button>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={restaurando !== null} onOpenChange={(aberto) => { if (!aberto && !restaurar.isPending) { setRestaurando(null); setMotivoRestauracao(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Restaurar pacote #{restaurando?.id_pacote}?</DialogTitle>
+            <DialogDescription>
+              {restaurando?.produto} · {restaurando?.quantidade} un. O pacote volta à situação anterior à exclusão e a etiqueta inativada é reativada.
+            </DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(evento) => {
+            evento.preventDefault();
+            if (restaurando?.id_pacote && motivoRestauracaoValido) restaurar.mutate({ id: restaurando.id_pacote, motivo: motivoRestauracao.trim() });
+          }}>
+            <Label htmlFor="motivo-restauracao">Motivo da restauração</Label>
+            <Textarea id="motivo-restauracao" maxLength={500} value={motivoRestauracao} disabled={restaurar.isPending}
+              onChange={(evento) => setMotivoRestauracao(evento.target.value)} placeholder="Ex. Exclusão feita no pacote errado" />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" disabled={restaurar.isPending} onClick={() => setRestaurando(null)}>Cancelar</Button>
+              <Button type="submit" disabled={restaurar.isPending || !motivoRestauracaoValido}>Restaurar</Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

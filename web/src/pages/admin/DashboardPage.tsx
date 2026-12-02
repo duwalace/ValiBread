@@ -24,6 +24,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery } from "@tanstack/react-query";
 import { fetchDashboardData, type DashboardData } from "@/lib/adminService";
+import { alertaDeValidade, formatarTipoAlerta } from "@/lib/alertas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -51,13 +52,6 @@ const calcularDiasValidade = (valor?: string) => {
   return Math.round((Date.UTC(ano, mes - 1, dia) - hojeUTC) / 86400000);
 };
 
-const formatarTipoAlerta = (tipo?: string) => ({
-  VENCIMENTO_PROXIMO: "Vencimento próximo",
-  VALIDADE: "Validade",
-  ESTOQUE_BAIXO: "Estoque baixo",
-  ETIQUETA_INATIVA: "Etiqueta RFID inativa",
-}[tipo || ""] || (tipo || "Alerta").replace(/_/g, " ").toLowerCase().replace(/^./, letra => letra.toUpperCase()));
-
 const formatarMensagemAlerta = (mensagem?: string) => {
   const texto = mensagem || "Alerta registrado.";
   const marcador = "vence em ";
@@ -78,6 +72,7 @@ const estiloUrgencia = (dias: number | null) => {
 };
 
 const tituloAlertaValidade = (dias: number | null, tipo?: string) => {
+  if (!alertaDeValidade(tipo)) return formatarTipoAlerta(tipo);
   if (dias !== null && dias < 0) return "Validade vencida";
   if (dias === 0) return "Vencimento hoje";
   if (dias === null) return formatarTipoAlerta(tipo);
@@ -85,6 +80,7 @@ const tituloAlertaValidade = (dias: number | null, tipo?: string) => {
 };
 
 const mensagemAtualizada = (alerta: DashboardData["alertasRecentes"][number]) => {
+  if (!alertaDeValidade(alerta.tipo_alerta)) return alerta.mensagem || formatarTipoAlerta(alerta.tipo_alerta);
   const nome = alerta.lote?.produto?.nome;
   const lote = alerta.lote?.codigo_lote;
   const dias = calcularDiasValidade(alerta.lote?.data_validade);
@@ -283,7 +279,7 @@ export function DashboardPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{mensagemAtualizada(alerta)}</p>
                         {alerta.quantidadeRegistros > 1 && <Badge variant="outline" className="border-stone-500/30 bg-stone-500/10 text-stone-300">{alerta.quantidadeRegistros} registros</Badge>}
-                        {alerta.lote?.data_validade && (() => {
+                        {alertaDeValidade(alerta.tipo_alerta) && alerta.lote?.data_validade && (() => {
                           const dias = calcularDiasValidade(alerta.lote.data_validade);
                           return <Badge variant="outline" className={estiloUrgencia(dias).badge}>{formatarPrazoValidade(dias)}</Badge>;
                         })()}

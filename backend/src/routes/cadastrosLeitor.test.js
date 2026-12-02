@@ -27,14 +27,13 @@ app.use(express.json());
 app.use('/api/rfid', rfidRoutes);
 
 const id = '59230cd4-2dd7-4770-9fa4-d643329f5855';
-const envio = { codigo_fita: '04a1f00b', produto_id: 1, quantidade: 12, setor: 'Estoque', lote: '07' };
+const envio = { codigo_fita: '04a1f00b', produto_id: 1, quantidade: 12, setor: 'Estoque', id_local: 5 };
 const equipamento = 'a'.repeat(64);
 const chaveOutroLeitor = 'b'.repeat(64);
 const credencial = (chave, id = 3) => ({
-  id_leitor: id, id_responsavel: 9,
+  id_leitor: id,
   chave_sha256: createHash('sha256').update(chave).digest('hex'),
   leitor_rfid: { status: 'ATIVO' },
-  usuario: { ativo: true, perfil: { nome: 'Operador' } },
 });
 const receber = () => request(app).post('/api/rfid/dispositivo/cadastrar');
 const enviar = (idLeitor = '3', chave = equipamento) => receber().set('X-Reader-Id', idLeitor).set('X-Api-Key', chave);
@@ -56,23 +55,23 @@ beforeEach(() => {
 });
 
 describe('Cadastros do leitor de mão', () => {
-  it('recebe o JSON do ESP32 com a chave do hardware e preserva o lote textual', async () => {
+  it('recebe o lote escolhido e identifica o leitor pela credencial, sem conta vinculada', async () => {
     rpc.mockResolvedValue({ data: id, error: null });
     expect((await receber().send(envio)).status).toBe(401);
     const recebido = await enviar().send(envio);
     expect(recebido.status).toBe(202);
     expect(recebido.body.id).toBe(id);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('rfid_receber_cadastro_privado', {
-      p_epc: '04A1F00B', p_produto: 1, p_quantidade: 12, p_setor: 'Estoque', p_lote: '07',
-      p_leitor: 3, p_responsavel: 9,
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('rfid_receber_cadastro_local', {
+      p_epc: '04A1F00B', p_produto: 1, p_quantidade: 12, p_local: 5, p_leitor: 3,
     });
-    expect(to).toHaveBeenCalledExactlyOnceWith('rfid:usuario:9');
-    expect(emit).toHaveBeenCalledWith('rfid:fila-atualizada', undefined);
+    expect(to).toHaveBeenCalledExactlyOnceWith('rfid:painel');
+    expect(emit).toHaveBeenCalledWith('rfid:fila-atualizada', { id_leitor: 3 });
   });
 
-  it('rejeita quantidade zero e lote numérico antes da gravação', async () => {
+  it('rejeita quantidade zero, lote digitado e ID inválido antes da gravação', async () => {
     expect((await enviar().send({ ...envio, quantidade: 0 })).status).toBe(400);
-    expect((await enviar().send({ ...envio, lote: 7 })).status).toBe(400);
+    expect((await enviar().send({ ...envio, id_local: undefined, lote: '07' })).status).toBe(400);
+    expect((await enviar().send({ ...envio, id_local: -1 })).status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -102,8 +101,7 @@ describe('Cadastros do leitor de mão', () => {
   it.each([
     { chave_sha256: null },
     { leitor_rfid: { status: 'INATIVO' } },
-    { usuario: { ativo: false } },
-  ])('recusa um leitor ou responsável indisponível (%j)', async (indisponivel) => {
+  ])('recusa um leitor indisponível (%j)', async (indisponivel) => {
     from.mockReturnValue({
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { ...credencial(equipamento), ...indisponivel } }) }) }),
     });
@@ -111,20 +109,43 @@ describe('Cadastros do leitor de mão', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('filtra a fila pelo usuário autenticado e não descarta o envio de outro usuário', async () => {
+  it('compartilha a fila entre sessões autorizadas e reserva ações para envios identificados', async () => {
+    const fila = [{ id, id_leitor: 3, id_local: 5 }];
     const consulta = {
       select: vi.fn().mockReturnThis(), delete: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+      eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), not: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: fila, error: null }),
       maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
     };
     from.mockReturnValue(consulta);
-    const lista = await request(app).get('/api/rfid/cadastros-leitor').set('Authorization', 'Bearer outro');
-    expect(lista.body).toEqual([]);
-    expect(consulta.eq).toHaveBeenCalledWith('id_responsavel', 10);
-    consulta.eq.mockClear();
+    for (const token of ['Bearer teste', 'Bearer outro']) {
+      const lista = await request(app).get('/api/rfid/cadastros-leitor').set('Authorization', token);
+      expect(lista.body).toEqual(fila);
+    }
+    expect(consulta.not).toHaveBeenCalledWith('id_leitor', 'is', null);
+    expect(consulta.eq).not.toHaveBeenCalled();
     const descarte = await request(app).delete(`/api/rfid/cadastros-leitor/${id}`).set('Authorization', 'Bearer outro');
     expect(descarte.status).toBe(404);
-    expect(consulta.eq.mock.calls).toEqual([['id', id], ['id_responsavel', 10]]);
+    expect(consulta.eq).toHaveBeenCalledExactlyOnceWith('id', id);
+    expect(consulta.not).toHaveBeenLastCalledWith('id_leitor', 'is', null);
+  });
+
+  it('lista até 20 lotes ativos por página para o leitor autenticado', async () => {
+    const locais = Array.from({ length: 21 }, (_, indice) => ({ id_local: indice + 21, codigo: `P${indice + 21}` }));
+    const consulta = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: locais, error: null }),
+    };
+    const credenciais = from.getMockImplementation();
+    from.mockImplementation(tabela => tabela === 'local_armazenamento' ? consulta : credenciais(tabela));
+    const rota = '/api/rfid/dispositivo/locais';
+    const pedir = (pagina) => request(app).get(rota).query({ pagina }).set('X-Reader-Id', '3').set('X-Api-Key', equipamento);
+    expect((await request(app).get(rota)).status).toBe(401);
+    expect((await pedir(-1)).status).toBe(400);
+    const resposta = await pedir(1);
+    expect(resposta.body).toEqual({ locais: locais.slice(0, 20), tem_mais: true });
+    expect(consulta.eq).toHaveBeenCalledWith('ativo', true);
+    expect(consulta.order).toHaveBeenCalledWith('id_local');
+    expect(consulta.range).toHaveBeenCalledExactlyOnceWith(20, 40);
   });
 });

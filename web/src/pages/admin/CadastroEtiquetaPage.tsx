@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { CadastroLeitorPanel, chaveFilaLeitor } from "./CadastroLeitorPanel";
 import { DataCadastroRfid } from "./DataCadastroRfid";
+import { UsoLeitorPanel } from "./UsoLeitorPanel";
 import {
   Select,
   SelectContent,
@@ -23,7 +24,7 @@ import {
   fetchMeusCadastrosRfid,
   cadastrarEtiquetaRfid,
   consultarEpcAvulso,
-  fetchLeitoresVinculadosRfid,
+  fetchLeitoresDisponiveisRfid,
   type RfidScan,
   type Produto,
   type StatusLeitorRfid,
@@ -70,7 +71,7 @@ const getBadgeValidade = (dias: number | null) => {
 
 export function CadastroEtiquetaPage() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const [modo, setModo] = useState("leitor");
   const leituraAvulsa = modo === "avulsa";
   const [ultimoLeitor, setUltimoLeitor] = useState<number | null>(null);
@@ -78,18 +79,19 @@ export function CadastroEtiquetaPage() {
 
   // Estado real do leitor físico: atualizado pelo heartbeat da ESP32.
   const {
-    data: leitoresVinculados = [],
+    data: leitoresDisponiveis = [],
     isError: erroStatusLeitor,
     isPending: carregandoLeitores,
   } = useQuery<StatusLeitorRfid[]>({
     queryKey: ["status-leitor-rfid", user?.id],
-    queryFn: fetchLeitoresVinculadosRfid,
-    enabled: leituraAvulsa && !!user,
+    queryFn: fetchLeitoresDisponiveisRfid,
+    enabled: !!user,
     refetchInterval: 5000,
     retry: 1,
   });
-  const statusLeitor = leitoresVinculados.find((leitor) => leitor.id_leitor === ultimoLeitor)
-    ?? leitoresVinculados[0];
+  const statusLeitor = leitoresDisponiveis.find((leitor) => leitor.id_leitor === ultimoLeitor)
+    ?? leitoresDisponiveis.find((leitor) => leitor.online)
+    ?? leitoresDisponiveis[0];
 
   // Estado da conexão WebSocket
   const [socketStatus, setSocketStatus] = useState<"connecting" | "connected" | "reconnecting" | "disconnected">("connecting");
@@ -365,6 +367,7 @@ export function CadastroEtiquetaPage() {
             </TabsTrigger>
           </TabsList>
           <TabsContent value="leitor" className="space-y-3">
+            {user && <UsoLeitorPanel key={`uso-${user.id}`} idUsuario={user.id} podeGerenciar={role === "Admin" || role === "Gerente"} leitores={leitoresDisponiveis} />}
             {erroLocais && (
               <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
                 <span>Não foi possível carregar os locais de armazenamento.</span>
@@ -391,15 +394,15 @@ export function CadastroEtiquetaPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {statusLeitor?.online ? (
-                  <><Wifi className="h-4 w-4 text-emerald-500" /><span className="text-sm font-medium text-emerald-500">Leitor {statusLeitor.codigo_equipamento} online</span></>
+                  <><Wifi className="h-4 w-4 text-emerald-500" /><span className="text-sm font-medium text-emerald-500">Leitor #{statusLeitor.id_leitor} online</span></>
                 ) : erroStatusLeitor ? (
                   <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Monitoramento do leitor indisponível</span></>
                 ) : statusLeitor ? (
-                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Leitor {statusLeitor.codigo_equipamento} sem sinal recente</span></>
+                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Leitor #{statusLeitor.id_leitor} sem sinal recente</span></>
                 ) : carregandoLeitores ? (
                   <><Loader2 className="h-4 w-4 animate-spin text-amber-500" /><span className="text-sm font-medium text-amber-500">Verificando leitor RFID...</span></>
                 ) : (
-                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Nenhum leitor vinculado à sua conta</span></>
+                  <><WifiOff className="h-4 w-4 text-muted-foreground" /><span className="text-sm font-medium text-muted-foreground">Nenhum leitor disponível</span></>
                 )}
                 {statusLeitor?.ultimo_sinal_em && (
                   <span className="text-xs text-muted-foreground">

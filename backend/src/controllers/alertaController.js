@@ -7,8 +7,8 @@ const diaBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Pa
 export const listar = async (req, res) => {
   try {
     const { tipo_alerta, id_lote } = req.query;
-    const data = await listarAlertas({ tipo_alerta, id_lote });
-    return res.status(200).json(data);
+    const { registros } = await listarAlertas({ tipo_alerta, id_lote });
+    return res.status(200).json(registros);
   } catch (error) {
     return res.status(500).json({ erro: error.message });
   }

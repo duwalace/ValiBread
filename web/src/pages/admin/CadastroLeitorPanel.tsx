@@ -17,6 +17,7 @@ import {
 export const chaveFilaLeitor = (idUsuario: string) => ["rfid", "cadastros-leitor", idUsuario];
 const normalizar = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 const nomeProduto = (envio: CadastroLeitorPendente) => envio.produto?.nome ?? `Produto #${envio.id_produto}`;
+const codigoLoteLocal = (envio: CadastroLeitorPendente) => envio.local_armazenamento?.codigo ?? `#${envio.id_local}`;
 
 function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
   envio: CadastroLeitorPendente;
@@ -28,11 +29,15 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
   const [localEscolhido, setLocalEscolhido] = useState<string | null>(null);
   const [validade, setValidade] = useState("");
   const prazo = envio.produto?.prazo_validade_dias;
-  const setor = normalizar(envio.setor);
-  const locaisCorrespondentes = locais.filter((item) =>
-    normalizar(item.codigo) === setor || normalizar(item.localizacao) === setor);
+  const loteLocalFixo = envio.id_local != null;
+  const localDoLeitor = envio.local_armazenamento;
+  const setor = normalizar(envio.setor ?? "");
+  const locaisCorrespondentes = locais.filter((item) => setor && (
+    normalizar(item.codigo) === setor || normalizar(item.localizacao) === setor));
   const local = localEscolhido ?? (locaisCorrespondentes.length === 1 ? String(locaisCorrespondentes[0].id_local) : "");
-  const localValido = locais.some((item) => String(item.id_local) === local);
+  const localValido = loteLocalFixo
+    ? localDoLeitor?.ativo === true
+    : locais.some((item) => String(item.id_local) === local);
   const validadeValida = /^\d{4}-\d{2}-\d{2}$/.test(validade) && !validade.startsWith("0000-");
 
   const acao = useMutation({
@@ -42,7 +47,7 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
         return null;
       }
       return confirmarCadastroLeitor(envio.id, {
-        id_local: Number(local),
+        id_local: envio.id_local ?? Number(local),
         ...(prazo ? { data_fabricacao: validade } : { data_validade: validade }),
       });
     },
@@ -76,11 +81,22 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
       <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/50 p-3 text-sm sm:grid-cols-4">
         <div><dt className="text-xs text-muted-foreground">Produto</dt><dd>{nomeProduto(envio)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Quantidade</dt><dd>{envio.quantidade} un.</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Setor no leitor</dt><dd className="break-words">{envio.setor}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Lote de fabricação</dt><dd className="font-mono">{envio.lote}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Origem</dt><dd>Leitor #{envio.id_leitor}</dd></div>
+        {!loteLocalFixo && envio.setor && <div><dt className="text-xs text-muted-foreground">Setor no leitor</dt><dd className="break-words">{envio.setor}</dd></div>}
+        {!loteLocalFixo && envio.lote && <div><dt className="text-xs text-muted-foreground">Lote de fabricação</dt><dd className="font-mono">{envio.lote}</dd></div>}
       </dl>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
+        {loteLocalFixo ? (
+          <div className="space-y-2 text-sm">
+            <p className="font-medium">Lote/local escolhido no leitor</p>
+            <p className="break-words">{[codigoLoteLocal(envio), localDoLeitor?.localizacao].filter(Boolean).join(" — ")}</p>
+            {!localValido && (
+              <p role="alert" className="text-sm text-destructive">
+                {localDoLeitor ? "Este lote/local está desativado." : "Este lote/local está indisponível."} Descarte o envio e selecione um lote/local ativo no leitor.
+              </p>
+            )}
+          </div>
+        ) : <div className="space-y-2">
           <Label htmlFor="local-leitor">Local de armazenamento</Label>
           <Select value={localValido ? local : ""} onValueChange={setLocalEscolhido} disabled={!locais.length || acao.isPending}>
             <SelectTrigger id="local-leitor"><SelectValue placeholder={locais.length ? "Selecione o local" : "Nenhum local disponível"} /></SelectTrigger>
@@ -89,7 +105,7 @@ function RevisarEnvio({ envio, locais, idUsuario, recarregar }: {
             </SelectContent>
           </Select>
           {!local && locais.length > 0 && <p className="text-xs text-muted-foreground">Escolha o local que corresponde ao setor enviado.</p>}
-        </div>
+        </div>}
         <DataCadastroRfid id="data-leitor" prazo={prazo} data={validade} onChange={setValidade} disabled={acao.isPending} />
       </div>
       <div className="flex flex-wrap gap-2">
@@ -129,8 +145,8 @@ export function CadastroLeitorPanel({ locais, idUsuario }: { locais: LocalArmaze
       <section className="space-y-3 rounded-xl border border-border bg-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold">Envios do leitor de mão</h3>
-            <p className="mt-1 text-sm text-muted-foreground">Confirme a leitura no ESP32. Selecione o envio aqui para completar e registrar a entrada.</p>
+            <h3 className="text-sm font-semibold">Fila dos leitores de mão</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Escolha o lote/local no ESP32 e confirme o envio. Selecione o envio aqui para registrar a entrada.</p>
           </div>
           <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>Atualizar fila</Button>
         </div>
@@ -143,7 +159,11 @@ export function CadastroLeitorPanel({ locais, idUsuario }: { locais: LocalArmaze
               <li key={envio.id}>
                 <button type="button" aria-pressed={envio.id === selecionado} onClick={() => setSelecionado(envio.id)}
                   className="w-full rounded-lg border px-3 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/5">
-                  <span className="block text-sm font-medium">{nomeProduto(envio)} · {envio.quantidade} un. · Lote {envio.lote}</span>
+                  <span className="block text-sm font-medium">{nomeProduto(envio)} · {envio.quantidade} un.</span>
+                  <span className="block break-words text-xs text-muted-foreground">
+                    Leitor #{envio.id_leitor}
+                    {envio.id_local != null ? ` · Lote/local ${codigoLoteLocal(envio)}` : envio.lote && ` · Lote de fabricação ${envio.lote}`}
+                  </span>
                   <span className="block break-words text-xs text-muted-foreground">{envio.epc} · {new Date(envio.recebido_em).toLocaleString("pt-BR")}</span>
                 </button>
               </li>

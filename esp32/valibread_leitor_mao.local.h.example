@@ -1,7 +1,0 @@
-#pragma once
-
-constexpr char WIFI_SSID[] = "";
-constexpr char WIFI_PASSWORD[] = "";
-constexpr char API_URL[] = "http://192.0.2.10:3000/api/rfid/dispositivo/cadastrar";
-constexpr int ID_LEITOR_RFID = 0;
-constexpr char RFID_API_KEY[] = "";

@@ -6,7 +6,7 @@ import { Server } from 'socket.io';
 import routes from './routes/index.js';
 import { criarPoliticaOrigem } from './config/origensWeb.js';
 import { carregarSessao } from './middlewares/authMiddleware.js';
-import { PERFIS_RFID, salaRfidDoUsuario } from './services/acessoRfid.js';
+import { PERFIS_RFID, salaPainelRfid } from './services/acessoRfid.js';
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 3000);
@@ -40,7 +40,7 @@ app.use((error, _req, res, next) => {
 // Servidor HTTP compartilhado entre Express e Socket.IO
 const httpServer = createServer(app);
 
-// Cada sessão RFID só recebe eventos da sala do próprio usuário.
+// Os eventos do painel RFID são entregues às sessões autorizadas.
 export const io = new Server(httpServer, {
   cors: politicaOrigem.cors,
   allowRequest: politicaOrigem.allowRequest,
@@ -51,7 +51,6 @@ io.use(async (socket, next) => {
   try {
     const usuario = await carregarSessao(socket.handshake.auth?.token);
     if (usuario && PERFIS_RFID.includes(usuario.nome_perfil)) {
-      socket.data.idUsuario = usuario.id_usuario;
       socket.data.expiraEm = usuario.exp;
       return next();
     }
@@ -62,7 +61,7 @@ io.use(async (socket, next) => {
 });
 
 io.on('connection', (socket) => {
-  socket.join(salaRfidDoUsuario(socket.data.idUsuario));
+  socket.join(salaPainelRfid);
   const expirar = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.expiraEm * 1000 - Date.now()));
   expirar.unref();
   socket.once('disconnect', () => clearTimeout(expirar));

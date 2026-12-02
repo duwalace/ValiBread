@@ -1,10 +1,10 @@
 export const PERFIS_RFID = ['Administrador', 'Gerente', 'Operador'];
-export const salaRfidDoUsuario = (id) => `rfid:usuario:${id}`;
+export const salaPainelRfid = 'rfid:painel';
 
-export async function notificarResponsavelRfid(id, evento, dados) {
+export async function notificarPainelRfid(evento, dados) {
   try {
     const { io } = await import('../server.js');
-    io.to(salaRfidDoUsuario(id)).emit(evento, dados);
+    io.to(salaPainelRfid).emit(evento, dados);
   } catch {
     console.warn('[RFID] Eventual atualização em tempo real indisponível.');
   }

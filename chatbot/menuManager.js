@@ -22,7 +22,7 @@ export const getMenuQuantidade = (produtos) => {
     label: p.nome
   }));
   
-  options.push({ key: '*', label: 'Exportar planilha com todos' });
+  options.push({ key: '*', label: 'Exportar todas as quantidades' });
   options.push({ key: '0', label: 'Voltar' });
 
   return {
@@ -38,7 +38,7 @@ export const getMenuRisco = (dias = 7) => {
       { key: '1', label: 'Vencendo em até 3 dias' },
       { key: '2', label: 'Vencendo em até 5 dias' },
       { key: '3', label: 'Vencendo em até 7 dias' },
-      { key: '*', label: `Exportar planilha (${dias} dias)` },
+      { key: '*', label: `Exportar relatório (${dias} dias)` },
       { key: '0', label: 'Voltar' }
     ]
   };
@@ -50,7 +50,7 @@ export const getMenuMovimentacao = () => {
     options: [
       { key: '1', label: 'Ver totais gerais' },
       { key: '2', label: 'Filtrar por produto...' },
-      { key: '*', label: 'Exportar planilha geral' },
+      { key: '*', label: 'Exportar relatório geral' },
       { key: '0', label: 'Voltar' }
     ]
   };
@@ -77,7 +77,7 @@ export const getMenuTipoMovimentacao = (nomeProduto) => {
       { key: '1', label: 'Entradas' },
       { key: '2', label: 'Saídas' },
       { key: '3', label: 'Todos' },
-      { key: '*', label: 'Exportar planilha' },
+      { key: '*', label: 'Exportar relatório' },
       { key: '0', label: 'Voltar' }
     ]
   };
@@ -89,7 +89,7 @@ export const getMenuPerdas = () => {
     options: [
       { key: '1', label: 'Ver perdas recentes' },
       { key: '2', label: 'Filtrar por período...' },
-      { key: '*', label: 'Exportar planilha de perdas' },
+      { key: '*', label: 'Exportar relatório de perdas' },
       { key: '0', label: 'Voltar' }
     ]
   };
@@ -106,6 +106,19 @@ export const getMenuPerdasPeriodo = () => {
     ]
   };
 };
+
+export const formatosExportacao = new Map([
+  ['1', 'PDF'],
+  ['2', 'Excel'],
+]);
+
+export const getMenuFormatoExportacao = () => ({
+  message: 'Escolha o formato do relatório.',
+  options: [
+    ...Array.from(formatosExportacao, ([key, label]) => ({ key, label })),
+    { key: '0', label: 'Voltar' },
+  ],
+});
 
 export const getErroMessage = (msg = 'Opção inválida. Tente novamente.') => {
   return {

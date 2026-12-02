@@ -58,13 +58,19 @@ movimentações disponíveis para consulta.
 
 Aplique `20261130_rfid_cadastros_leitor.sql` depois de
 `20261130_locais_cadastro_rfid.sql`. Aplique também
-`20261201_rfid_dispositivos_privados.sql` após a migração de validade RFID.
+`20261201_rfid_dispositivos_privados.sql` após a migração de validade RFID,
+seguida por `20261202_rfid_operacoes_leitor_mao.sql` e
+`20261202_rfid_sem_dono.sql`. Para as exclusões rastreáveis, aplique
+`20261202_rfid_uso_e_exclusoes.sql` em seguida.
 Configure a URL local `http://IP_DO_BACKEND:3000/api/rfid/dispositivo/cadastrar`
 no cabeçalho do sketch e emita a credencial individual para o equipamento,
 conforme o README. Os IDs na lista do ESP32 devem corresponder aos produtos do banco.
 
-O leitor recebe HTTP 202 quando o envio entra na fila. Na aba **Leitor de mão**
-do painel **Cadastro RFID**, selecione o envio, revise o local de armazenamento
-e informe a validade antes de confirmar. O lote de dois dígitos é guardado como
-lote de fabricação no pacote e no histórico. O agrupamento por validade
-continua disponível para controle FEFO.
+No LCD, o campo **Lote** lista os locais ativos cadastrados em **Gerenciamento
+de lotes**. O setor é **Estoque**. O leitor recebe HTTP 202 quando o envio entra
+na fila compartilhada. Na aba **Leitor de mão**, selecione o envio, confira o
+lote/local indicado pelo ESP32 e informe a data de fabricação ou a validade,
+conforme o produto. O histórico guarda o ID do leitor e a conta que confirmou a
+entrada. Envios anteriores com lote de fabricação continuam sendo revisados
+com escolha manual do local. O agrupamento por validade continua disponível
+para controle FEFO.

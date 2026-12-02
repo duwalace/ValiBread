@@ -24,6 +24,7 @@ import { EtiquetasRfidPage } from "./pages/admin/EtiquetasRfidPage";
 import { AuditoriaPage } from "./pages/admin/AuditoriaPage";
 import { SupervisaoPage } from "./pages/admin/SupervisaoPage";
 import { AlertasPage } from "./pages/admin/AlertasPage";
+import { LeitoresRfidPage } from "./pages/admin/LeitoresRfidPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./contexts/AuthContext";
 
@@ -63,7 +64,8 @@ const App = () => (
               <Route path="lotes" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><LotesPage /></ProtectedRoute>} />
               <Route path="etiquetas" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><EtiquetasRfidPage /></ProtectedRoute>} />
               <Route path="usuarios" element={<ProtectedRoute allowedRoles={["Admin"]}><UsersPage /></ProtectedRoute>} />
-              <Route path="auditoria" element={<ProtectedRoute allowedRoles={["Admin"]}><AuditoriaPage /></ProtectedRoute>} />
+              <Route path="leitores" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><LeitoresRfidPage /></ProtectedRoute>} />
+              <Route path="auditoria" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><AuditoriaPage /></ProtectedRoute>} />
               <Route path="supervisao" element={<ProtectedRoute allowedRoles={["Admin"]}><SupervisaoPage /></ProtectedRoute>} />
               <Route path="alertas" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><AlertasPage /></ProtectedRoute>} />
               <Route path="documentos" element={<ProtectedRoute allowedRoles={["Admin", "Gerente"]}><DocumentosPage /></ProtectedRoute>} />

@@ -4,7 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { RoleBasedRender } from "@/components/RoleBasedRender";
 import { AppNavbar } from "./AppNavbar";
 import {
-  LayoutDashboard, Package, Warehouse, Users, FileText, Settings, ScanLine, Tags, Activity, ShieldCheck, X,
+  LayoutDashboard, Package, Warehouse, Users, FileText, Settings, ScanLine, Tags, Activity, ShieldCheck, Radio, X,
 } from "lucide-react";
 
 export function AdminLayout() {
@@ -31,10 +31,11 @@ export function AdminLayout() {
           <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>
             <Link to="/admin/lotes" aria-current={isActive("/admin/lotes") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/lotes") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Warehouse className="h-4 w-4" />Gerenciamento de lotes</Link>
             <Link to="/admin/etiquetas" aria-current={isActive("/admin/etiquetas") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/etiquetas") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Tags className="h-4 w-4" />Gestão de Etiquetas RFID</Link>
+            <Link to="/admin/leitores" aria-current={isActive("/admin/leitores") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/leitores") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Radio className="h-4 w-4" />Leitores RFID</Link>
+            <Link to="/admin/auditoria" aria-current={isActive("/admin/auditoria") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/auditoria") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Activity className="h-4 w-4" />Auditoria do Sistema</Link>
           </RoleBasedRender>
           <RoleBasedRender allowedRoles={["Admin"]}>
             <Link to="/admin/supervisao" aria-current={isActive("/admin/supervisao") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/supervisao") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}><ShieldCheck className="h-4 w-4 shrink-0" />Supervisão administrativa</Link>
-            <Link to="/admin/auditoria" aria-current={isActive("/admin/auditoria") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/auditoria") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Activity className="h-4 w-4" />Auditoria do Sistema</Link>
             <Link to="/admin/usuarios" aria-current={isActive("/admin/usuarios") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/usuarios") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Users className="h-4 w-4" />Gestão de Usuários</Link>
           </RoleBasedRender>
           <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>

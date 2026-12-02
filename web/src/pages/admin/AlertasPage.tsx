@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowLeft, RefreshCw, ShieldAlert } from "lucide-react";
 import { fetchDashboardData, type DashboardData } from "@/lib/adminService";
+import { alertaDeValidade, formatarTipoAlerta } from "@/lib/alertas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -76,10 +77,14 @@ export function AlertasPage() {
             : alertas.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Nenhum alerta registrado.</p>
             : <div className="space-y-4">
               {alertas.map((alerta) => {
-                const dias = diasAteValidade(alerta.lote?.data_validade);
+                const validade = alertaDeValidade(alerta.tipo_alerta);
+                const dias = validade ? diasAteValidade(alerta.lote?.data_validade) : null;
                 const cores = coresUrgencia(dias);
-                const titulo = dias !== null && dias < 0 ? "Validade vencida" : dias === 0 ? "Vencimento hoje" : "Vencimento próximo";
-                const detalhes = [alerta.lote?.produto?.nome, alerta.lote?.codigo_lote ? `Lote ${alerta.lote.codigo_lote}` : null].filter(Boolean).join(" · ");
+                const titulo = dias === null ? formatarTipoAlerta(alerta.tipo_alerta)
+                  : dias < 0 ? "Validade vencida" : dias === 0 ? "Vencimento hoje" : "Vencimento próximo";
+                const detalhes = validade
+                  ? [alerta.lote?.produto?.nome, alerta.lote?.codigo_lote ? `Lote ${alerta.lote.codigo_lote}` : null].filter(Boolean).join(" · ")
+                  : alerta.mensagem;
                 return <div key={alerta.id_alerta} className="flex gap-3 border-b border-border/70 pb-4 last:border-0 last:pb-0">
                   <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${cores.ponto}`} />
                   <div className="min-w-0 flex-1">
@@ -90,7 +95,7 @@ export function AlertasPage() {
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <p className="text-sm text-muted-foreground">{detalhes || "Alerta de estoque"}</p>
                       {alerta.quantidadeRegistros > 1 && <Badge variant="outline" className="border-stone-500/30 bg-stone-500/10 text-stone-300">{alerta.quantidadeRegistros} registros agrupados</Badge>}
-                      {alerta.lote?.data_validade && <Badge variant="outline" className={cores.badge}>{prazoValidade(dias)}</Badge>}
+                      {validade && alerta.lote?.data_validade && <Badge variant="outline" className={cores.badge}>{prazoValidade(dias)}</Badge>}
                     </div>
                   </div>
                 </div>;
