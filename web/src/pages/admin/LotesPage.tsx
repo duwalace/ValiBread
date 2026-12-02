@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
-import { atualizarLocal, criarLocal, fetchHistoricoLocais, fetchLocais, fetchPacotesDoLocal, restaurarPacote, type EventoArmazenamento, type LocalArmazenamento } from "@/lib/adminService";
+import { atualizarLocal, criarLocal, fetchHistoricoLocais, fetchLocais, fetchPacotesDoLocal, mensagemRestauracao, restaurarPacote, type EventoArmazenamento, type LocalArmazenamento } from "@/lib/adminService";
 
 const tamanhoPagina = 50;
 const formularioVazio = { codigo: "", localizacao: "" };
@@ -94,8 +94,8 @@ export function LotesPage() {
 
   const restaurar = useMutation({
     mutationFn: restaurarPacote,
-    onSuccess: async () => {
-      toast.success("Pacote restaurado ao estoque.");
+    onSuccess: async (resultado) => {
+      toast.success(mensagemRestauracao(resultado));
       setRestaurando(null);
       setMotivoRestauracao("");
       await queryClient.invalidateQueries({ queryKey: ["locais", "historico"] });

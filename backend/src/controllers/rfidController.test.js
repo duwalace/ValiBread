@@ -152,10 +152,10 @@ describe('consulta manual da etiqueta avulsa', () => {
   it('identifica um código já cadastrado sem gravar leitura ou emitir um evento', async () => {
     const res = criarResposta();
     const pacote = { id_pacote: 5, status: 'EM_ESTOQUE' };
-    buscarSituacaoEtiqueta.mockResolvedValueOnce({ etiqueta: { id_rfid: 3, status: 'ATIVO', pacote }, envio: null });
+    buscarSituacaoEtiqueta.mockResolvedValueOnce({ etiqueta: { id_rfid: 3, status: 'ATIVO', pacote }, emUso: true, envio: null });
     await consultarEpcAvulso({ query: { epc: '04 a1 f0 0b' } }, res);
     expect(res.json).toHaveBeenCalledWith({
-      epc: '04A1F00B', ja_cadastrado: true, etiqueta: { id_rfid: 3, status: 'ATIVO' }, pacote, envio_pendente: null,
+      epc: '04A1F00B', ja_cadastrado: true, pode_cadastrar: false, etiqueta: { id_rfid: 3, status: 'ATIVO' }, pacote, envio_pendente: null,
     });
     expect(inserirLeituraRaw).not.toHaveBeenCalled();
     expect(io.emit).not.toHaveBeenCalled();
@@ -169,9 +169,27 @@ describe('consulta manual da etiqueta avulsa', () => {
     });
     await consultarEpcAvulso({ query: { epc: 'B3591A14' } }, res);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
-      ja_cadastrado: false, pacote: null,
+      ja_cadastrado: false, pacote: null, pode_cadastrar: false,
       envio_pendente: { id: 'e1', id_leitor: 6, quantidade: 2, recebido_em: '2026-12-02T18:00:00Z', produto: 'Pão' },
     }));
+  });
+
+  it('etiqueta de pacote excluído pode receber um produto novo', async () => {
+    const res = criarResposta();
+    const pacote = { id_pacote: 5, status: 'EXCLUIDO' };
+    buscarSituacaoEtiqueta.mockResolvedValueOnce({ etiqueta: { id_rfid: 3, status: 'INATIVO', pacote }, emUso: false, envio: null });
+    await consultarEpcAvulso({ query: { epc: 'B3591A14' } }, res);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ ja_cadastrado: true, pode_cadastrar: true, pacote }));
+  });
+
+  it('envio do leitor para etiqueta reutilizada aparece mesmo com o pacote antigo', async () => {
+    const res = criarResposta();
+    buscarSituacaoEtiqueta.mockResolvedValueOnce({
+      etiqueta: { id_rfid: 3, status: 'INATIVO', pacote: { id_pacote: 5, status: 'EXCLUIDO' } }, emUso: false,
+      envio: { id: 'e2', id_leitor: 6, quantidade: 909, recebido_em: '2026-12-02T18:00:00Z', produto: { nome: 'Biscoito' } },
+    });
+    await consultarEpcAvulso({ query: { epc: 'B3591A14' } }, res);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pode_cadastrar: false, envio_pendente: expect.objectContaining({ id: 'e2' }) }));
   });
 
   it('rejeita códigos fora do formato do leitor', async () => {

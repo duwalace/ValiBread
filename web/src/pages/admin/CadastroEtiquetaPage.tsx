@@ -76,6 +76,14 @@ const origemLeitura: Record<NonNullable<RfidScan["origem"]>, string> = {
   cadastro: "Enviada pelo modo Cadastro",
 };
 
+// Situação atual do pacote em "Meus cadastros recentes".
+const situacaoCadastro: Record<string, { label: string; cls: string; icone: React.ReactNode }> = {
+  EM_ESTOQUE: { label: "Em estoque", cls: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20", icone: <CheckCircle2 className="w-2.5 h-2.5 mr-1" /> },
+  SEPARADO: { label: "Separado", cls: "bg-amber-500/10 text-amber-500 border-amber-500/20", icone: <Clock className="w-2.5 h-2.5 mr-1" /> },
+  EXPEDIDO: { label: "Expedido", cls: "bg-muted text-muted-foreground border-border", icone: null },
+  EXCLUIDO: { label: "Excluído", cls: "bg-muted text-muted-foreground border-border", icone: null },
+};
+
 // ── Componente principal ─────────────────────────────────────────
 
 export function CadastroEtiquetaPage() {
@@ -141,7 +149,10 @@ export function CadastroEtiquetaPage() {
     retry: 1,
   });
   const situacao = epcConsulta ? situacaoQuery.data : undefined;
-  const novaTag = simulacaoAtiva || (!!situacao && !situacao.ja_cadastrado && !situacao.envio_pendente);
+  // Etiqueta livre: nova ou com o produto anterior fora do estoque (expedido ou excluído).
+  const novaTag = simulacaoAtiva || (!!situacao
+    && (situacao.pode_cadastrar ?? (!situacao.ja_cadastrado && !situacao.envio_pendente)));
+  const reutilizacao = novaTag && !!situacao?.ja_cadastrado;
 
   const {
     data: historico = [],
@@ -507,7 +518,7 @@ export function CadastroEtiquetaPage() {
               relative rounded-xl border bg-card p-5 transition-all duration-300 sm:p-6
               ${scanPulse ? "border-primary ring-2 ring-primary/30 shadow-lg shadow-primary/10" : "border-border"}
               ${leituraAtual && novaTag ? "border-primary/50" : ""}
-              ${situacao?.ja_cadastrado || situacao?.envio_pendente ? "border-amber-500/50" : ""}
+              ${(situacao?.ja_cadastrado && !novaTag) || situacao?.envio_pendente ? "border-amber-500/50" : ""}
             `}
           >
             {/* Indicador animado de "aguardando" */}
@@ -559,6 +570,11 @@ export function CadastroEtiquetaPage() {
                       <Clock className="w-3 h-3 mr-1" />
                       Na fila do leitor
                     </Badge>
+                  ) : reutilizacao ? (
+                    <Badge className="bg-primary/15 text-primary border-primary/30 shrink-0">
+                      <RefreshCw className="w-3 h-3 mr-1" />
+                      Livre para reutilizar
+                    </Badge>
                   ) : situacao?.ja_cadastrado ? (
                     <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30 shrink-0">
                       <AlertTriangle className="w-3 h-3 mr-1" />
@@ -580,7 +596,8 @@ export function CadastroEtiquetaPage() {
                 </div>
 
                 {/* Situação da etiqueta e operações permitidas (saída, exclusão, restauração) */}
-                {!simulacaoAtiva && !novaTag && (
+                {!simulacaoAtiva && (situacaoQuery.isPending || situacaoQuery.isError
+                  || situacao?.ja_cadastrado || situacao?.envio_pendente) && (
                   <SituacaoEtiquetaPanel
                     situacao={situacao}
                     carregando={situacaoQuery.isPending}
@@ -615,7 +632,11 @@ export function CadastroEtiquetaPage() {
                   <PackagePlus className="h-4 w-4 text-primary" />
                   Associar ao Estoque
                 </h3>
-                <p className="pl-6 text-xs text-muted-foreground">Defina onde esta etiqueta será registrada.</p>
+                <p className="pl-6 text-xs text-muted-foreground">
+                  {reutilizacao
+                    ? "A etiqueta será usada em um produto novo. O pacote anterior continua no histórico."
+                    : "Defina onde esta etiqueta será registrada."}
+                </p>
               </div>
               {simulacaoAtiva && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
@@ -738,29 +759,37 @@ export function CadastroEtiquetaPage() {
                 const validadeItem = item.data_validade ?? undefined;
                 const dias = calcularDiasRestantes(validadeItem);
                 const badge = getBadgeValidade(dias);
+                // Sem a situação (resposta antiga), trata como no estoque.
+                const situacaoItem = situacaoCadastro[item.situacao_pacote ?? "EM_ESTOQUE"] ?? situacaoCadastro.EM_ESTOQUE;
+                const foraDoEstoque = item.situacao_pacote === "EXPEDIDO" || item.situacao_pacote === "EXCLUIDO";
                 return (
                   <div
                     key={item.id_evento}
-                    className="border border-border rounded-lg bg-card p-3 space-y-1.5"
+                    className={`border border-border rounded-lg bg-card p-3 space-y-1.5 ${foraDoEstoque ? "opacity-70" : ""}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[11px] text-muted-foreground truncate">
                         {item.epc}
                       </span>
-                      <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[10px] shrink-0">
-                        <CheckCircle2 className="w-2.5 h-2.5 mr-1" />
-                        OK
+                      <Badge variant="outline" className={`text-[10px] shrink-0 ${situacaoItem.cls}`}>
+                        {situacaoItem.icone}
+                        {situacaoItem.label}
                       </Badge>
                     </div>
                     <p className="text-sm font-medium leading-tight">{item.produto} · {item.quantidade} un.</p>
                     {item.lote_fabricacao && <p className="text-xs text-muted-foreground">Lote de fabricação {item.lote_fabricacao}</p>}
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-muted-foreground">{[item.codigo_local, item.localizacao].filter(Boolean).join(" — ") || "—"}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${badge.cls}`}>
-                        {badge.label}
-                      </span>
+                      {!foraDoEstoque && (
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-muted-foreground">Validade {formatarData(validadeItem)} · {new Date(item.data_hora).toLocaleString("pt-BR")}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {foraDoEstoque ? `Cadastrado em ${new Date(item.data_hora).toLocaleString("pt-BR")}`
+                        : `Validade ${formatarData(validadeItem)} · ${new Date(item.data_hora).toLocaleString("pt-BR")}`}
+                    </p>
                   </div>
                 );
               })}

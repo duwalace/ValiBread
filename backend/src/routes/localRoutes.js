@@ -30,7 +30,14 @@ router.get('/historico/meus-cadastros', consultar, async (req, res) => {
     .eq('id_usuario', req.usuario.id_usuario).eq('acao', 'CADASTRO')
     .order('id_evento', { ascending: false }).limit(20);
   if (error) return res.status(500).json({ erro: 'Não foi possível consultar seus cadastros.' });
-  return res.json(data);
+
+  // Situação atual de cada pacote: o cadastro pode ter sido expedido ou excluído depois.
+  const pacotes = [...new Set(data.map(evento => evento.id_pacote).filter(Boolean))];
+  if (!pacotes.length) return res.json(data);
+  const situacao = await supabase.from('pacote').select('id_pacote,status').in('id_pacote', pacotes);
+  if (situacao.error) return res.json(data);
+  const porPacote = new Map(situacao.data.map(pacote => [pacote.id_pacote, pacote.status]));
+  return res.json(data.map(evento => ({ ...evento, situacao_pacote: porPacote.get(evento.id_pacote) ?? null })));
 });
 
 router.get('/historico', gestao, async (req, res) => {

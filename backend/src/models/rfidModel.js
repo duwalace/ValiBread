@@ -1,4 +1,5 @@
 import supabase from '../config/supabase.js';
+import { escolherEtiquetaAtual, etiquetaEmUso } from '../services/etiquetaAtual.js';
 
 export const listarLeitoresDisponiveis = async (id) => {
   let consulta = supabase.from('rfid_dispositivo_credencial')
@@ -86,11 +87,11 @@ export const listarEtiquetas = async (filtros = {}) => {
 export const buscarEtiquetaPorEpc = async (epc) => {
   const { data, error } = await supabase
     .from('rfid_etiqueta')
-    .select('*, pacote ( id_pacote, lote ( id_lote, codigo_lote, data_validade, produto ( id_produto, nome, estoque_minimo ) ) )')
-    .eq('epc', epc)
-    .single();
-  if (error && error.code !== 'PGRST116') throw new Error(`Erro ao buscar etiqueta por EPC: ${error.message}`);
-  return data;
+    .select('*, pacote ( id_pacote, status, lote ( id_lote, codigo_lote, data_validade, produto ( id_produto, nome, estoque_minimo ) ) )')
+    .eq('epc', epc);
+  if (error) throw new Error(`Erro ao buscar etiqueta por EPC: ${error.message}`);
+  // A mesma etiqueta pode ter sido usada em pacotes anteriores (expedidos ou excluídos).
+  return escolherEtiquetaAtual(data);
 };
 
 /**
@@ -101,14 +102,18 @@ export const buscarSituacaoEtiqueta = async (epc) => {
   const [etiqueta, envio] = await Promise.all([
     supabase.from('rfid_etiqueta')
       .select('id_rfid, epc, status, pacote ( id_pacote, status, quantidade, setor, excluido_em, local_armazenamento ( codigo, localizacao ), lote ( codigo_lote, data_validade, produto ( nome ) ) )')
-      .eq('epc', epc).maybeSingle(),
+      .eq('epc', epc),
     supabase.from('cadastro_rfid_pendente')
       .select('id, id_leitor, quantidade, recebido_em, produto ( nome )')
       .eq('epc', epc).maybeSingle(),
   ]);
   if (etiqueta.error) throw new Error(`Erro ao consultar a etiqueta: ${etiqueta.error.message}`);
   if (envio.error) throw new Error(`Erro ao consultar a fila do leitor: ${envio.error.message}`);
-  return { etiqueta: etiqueta.data, envio: envio.data };
+  return {
+    etiqueta: escolherEtiquetaAtual(etiqueta.data),
+    emUso: etiquetaEmUso(etiqueta.data ?? []),
+    envio: envio.data,
+  };
 };
 
 export const buscarEtiquetaPorPacote = async (id_pacote) => {
@@ -148,6 +153,9 @@ export const atualizarStatusEtiqueta = async (id, status) => {
     .eq('id_rfid', id)
     .select()
     .single();
+  if (error?.code === '23505') {
+    throw new Error('Esta etiqueta já está ativa em outro produto. Inative-a lá antes de reativar esta.');
+  }
   if (error) throw new Error(`Erro ao atualizar status da etiqueta: ${error.message}`);
   return data;
 };

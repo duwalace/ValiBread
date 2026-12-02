@@ -43,7 +43,10 @@ export interface RfidScan {
 /** Situação completa da etiqueta para a Leitura Avulsa. */
 export interface SituacaoEtiqueta {
   epc: string;
+  /** Já houve produto com esta etiqueta (pode estar no estoque, expedido ou excluído). */
   ja_cadastrado: boolean;
+  /** Etiqueta livre: nova, ou o pacote anterior saiu do estoque (expedido ou excluído). */
+  pode_cadastrar?: boolean;
   etiqueta: { id_rfid: number; status: 'ATIVO' | 'INATIVO' | 'EXTRAVIADO' } | null;
   pacote: {
     id_pacote: number;
@@ -235,9 +238,18 @@ export const excluirPacoteLogico = async ({ id, motivo }: { id: number; motivo: 
 };
 
 /** Restauração de pacote excluído (somente Administrador). */
-export const restaurarPacote = async ({ id, motivo }: { id: number; motivo: string }): Promise<void> => {
-  await api.patch(`/api/pacote/${id}/restaurar`, { motivo });
+export const restaurarPacote = async (
+  { id, motivo }: { id: number; motivo: string },
+): Promise<{ etiqueta_reativada?: boolean; etiqueta_reutilizada?: boolean }> => {
+  const { data } = await api.patch(`/api/pacote/${id}/restaurar`, { motivo });
+  return data ?? {};
 };
+
+/** Mensagem da restauração: a etiqueta pode ter sido usada em outro produto nesse meio tempo. */
+export const mensagemRestauracao = (resultado?: { etiqueta_reutilizada?: boolean }) =>
+  resultado?.etiqueta_reutilizada
+    ? "Pacote restaurado. A etiqueta continua no produto novo; este pacote ficou sem etiqueta ativa."
+    : "Pacote restaurado ao estoque.";
 
 // --- Produto Services (Para selects) ---
 export const fetchProdutos = async (): Promise<Produto[]> => {
@@ -369,7 +381,7 @@ export interface EventoArmazenamento {
   operador: string | null;
   setor_leitor?: string | null;
   data_hora: string;
-  /** Situação atual do pacote, enviada para eventos de exclusão. */
+  /** Situação atual do pacote (exclusões no histórico e Meus cadastros recentes). */
   situacao_pacote?: PacoteStatus | null;
 }
 

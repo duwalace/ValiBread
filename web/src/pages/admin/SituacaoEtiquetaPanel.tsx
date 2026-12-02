@@ -12,7 +12,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  excluirPacoteLogico, registrarSaidaPeloSite, restaurarPacote, type SituacaoEtiqueta,
+  excluirPacoteLogico, mensagemRestauracao, registrarSaidaPeloSite, restaurarPacote, type SituacaoEtiqueta,
 } from "@/lib/adminService";
 
 type Role = "Admin" | "Gerente" | "Operador" | null;
@@ -63,24 +63,26 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
   const operar = useMutation({
     mutationFn: async (escolhida: Acao) => {
       const pacote = situacao?.pacote;
-      if (!situacao || !pacote) return;
+      if (!situacao || !pacote) return undefined;
       if (escolhida === "saida") {
         await registrarSaidaPeloSite({ epc: situacao.epc, id_pacote: pacote.id_pacote, id_leitura: idLeitura });
       } else if (escolhida === "excluir") {
         await excluirPacoteLogico({ id: pacote.id_pacote, motivo: motivo.trim() });
       } else {
-        await restaurarPacote({ id: pacote.id_pacote, motivo: motivo.trim() });
+        return restaurarPacote({ id: pacote.id_pacote, motivo: motivo.trim() });
       }
+      return undefined;
     },
-    onSuccess: (_, escolhida) => {
+    onSuccess: (resultado, escolhida) => {
       toast.success(escolhida === "saida" ? "Saída registrada." : escolhida === "excluir"
-        ? "Pacote excluído. O registro continua no histórico." : "Pacote restaurado ao estoque.");
+        ? "Pacote excluído. A etiqueta fica livre para um produto novo." : mensagemRestauracao(resultado));
       setAcao(null);
       setMotivo("");
       recarregar();
       void queryClient.invalidateQueries({ queryKey: ["pacotes"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["etiquetas-rfid"] });
+      void queryClient.invalidateQueries({ queryKey: ["locais", "historico"] });
     },
     onError: (falha) => toast.error(mensagemErro(falha, "Não foi possível concluir a operação.")),
   });
@@ -151,6 +153,12 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
       </div>
       {pacote.status === "EXPEDIDO" && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Clock className="h-4 w-4" aria-hidden="true" />Este pacote já saiu do estoque.</p>}
       {pacote.status === "EXCLUIDO" && role !== "Admin" && <p className="text-sm text-muted-foreground">Pacote excluído. Só o Administrador pode restaurar.</p>}
+      {situacao.pode_cadastrar && (
+        <p className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+          Este era o último produto desta etiqueta. Ela está livre: cadastre um produto novo abaixo.
+          O pacote anterior continua no histórico.
+        </p>
+      )}
       {emEstoque && !etiquetaAtiva && <p className="text-sm text-muted-foreground">A etiqueta está {rotuloEtiqueta[situacao.etiqueta?.status ?? ""]?.toLowerCase() ?? "inativa"}: reative-a em Gestão de Etiquetas para registrar a saída.</p>}
 
       <AlertDialog open={acao !== null} onOpenChange={(aberto) => { if (!aberto && !operar.isPending) { setAcao(null); setMotivo(""); } }}>

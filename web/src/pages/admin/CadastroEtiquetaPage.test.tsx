@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, it, vi } from "vitest";
 import { CadastroEtiquetaPage } from "./CadastroEtiquetaPage";
 import { MemoryRouter } from "react-router-dom";
-import { confirmarCadastroLeitor, consultarEpcAvulso, encerrarUsoLeitorRfid, excluirPacoteLogico, fetchCadastrosLeitor, fetchUsosAtivosLeitorRfid, registrarSaidaPeloSite, restaurarPacote, type CadastroLeitorPendente, type RfidScan, type SituacaoEtiqueta } from "@/lib/adminService";
+import { confirmarCadastroLeitor, consultarEpcAvulso, fetchMeusCadastrosRfid, encerrarUsoLeitorRfid, excluirPacoteLogico, fetchCadastrosLeitor, fetchUsosAtivosLeitorRfid, registrarSaidaPeloSite, restaurarPacote, type CadastroLeitorPendente, type RfidScan, type SituacaoEtiqueta } from "@/lib/adminService";
 import { useAuth } from "@/contexts/AuthContext";
 
 const local = { id_local: 7, codigo: "LT-07", localizacao: "Estoque seco", ativo: true };
@@ -35,7 +35,7 @@ vi.mock("@/contexts/AuthContext", () => ({ useAuth: vi.fn() }));
 vi.mock("@/lib/adminService", () => ({
   fetchProdutos: async () => [],
   fetchLocais: async () => [local],
-  fetchMeusCadastrosRfid: async () => [],
+  fetchMeusCadastrosRfid: vi.fn(async () => []),
   fetchLeitoresDisponiveisRfid: async () => [{ id_leitor: 1, online: true, codigo_equipamento: "RFID-ENT-001", status_cadastro: "ATIVO" }],
   fetchUsosAtivosLeitorRfid: vi.fn(),
   encerrarUsoLeitorRfid: vi.fn(),
@@ -47,6 +47,7 @@ vi.mock("@/lib/adminService", () => ({
   registrarSaidaPeloSite: vi.fn(),
   excluirPacoteLogico: vi.fn(),
   restaurarPacote: vi.fn(),
+  mensagemRestauracao: () => "Pacote restaurado ao estoque.",
 }));
 
 const autenticar = (role: "Operador" | "Gerente" | "Admin") => {
@@ -308,5 +309,40 @@ it("a gestão escolhe qual leitor acompanhar; o Operador vê só o leitor associ
   fireEvent.click(seletor);
   fireEvent.click(await screen.findByRole("option", { name: /#1 · RFID-ENT-001/ }));
   expect(socket.emit).toHaveBeenCalledWith("rfid:acompanhar", 1, expect.any(Function));
+});
+
+it("uma etiqueta de pacote excluído fica livre para um produto novo", async () => {
+  vi.mocked(consultarEpcAvulso).mockResolvedValue({ ...situacaoEmEstoque("EXCLUIDO"), pode_cadastrar: true });
+  renderizarPagina();
+  await screen.findByRole("button", { name: /Pão de forma/ });
+  await receberEtiqueta();
+
+  expect(await screen.findByText("Livre para reutilizar")).toBeVisible();
+  expect(screen.getByText(/Ela está livre: cadastre um produto novo abaixo/)).toBeVisible();
+  expect(screen.getByText(/Associar ao Estoque/)).toBeVisible();
+  expect(screen.getByText(/O pacote anterior continua no histórico\./, { selector: "p.pl-6" })).toBeVisible();
+  expect(screen.queryByText("Já cadastrada")).toBeNull();
+});
+
+it("Meus cadastros recentes mostra a situação atual e esconde a validade fora do estoque", async () => {
+  vi.mocked(fetchMeusCadastrosRfid).mockResolvedValue([
+    { id_evento: 2, id_leitor: 1, acao: "CADASTRO", epc: "13DDC12F", produto: "Biscoito Amanteigado", quantidade: 909,
+      data_validade: "2099-03-02", codigo_local: "P01", localizacao: "Prateleira A", codigo_local_origem: null,
+      localizacao_origem: null, operador: "Joana", data_hora: "2026-12-02T20:25:31Z", situacao_pacote: "EXCLUIDO" },
+    { id_evento: 1, id_leitor: 1, acao: "CADASTRO", epc: "AABBCCDD", produto: "Pão francês", quantidade: 4,
+      data_validade: "2099-03-30", codigo_local: "P01", localizacao: "Prateleira A", codigo_local_origem: null,
+      localizacao_origem: null, operador: "Joana", data_hora: "2026-12-02T18:57:01Z", situacao_pacote: "EM_ESTOQUE" },
+  ]);
+  renderizarPagina();
+
+  const excluido = (await screen.findByText(/Biscoito Amanteigado/)).closest("div") as HTMLElement;
+  expect(within(excluido).getByText("Excluído")).toBeVisible();
+  expect(within(excluido).queryByText(/restantes/)).toBeNull();
+  expect(within(excluido).queryByText(/Validade/)).toBeNull();
+  expect(within(excluido).getByText(/Cadastrado em/)).toBeVisible();
+
+  const ativo = screen.getByText(/Pão francês · 4 un\./).closest("div") as HTMLElement;
+  expect(within(ativo).getByText("Em estoque")).toBeVisible();
+  expect(within(ativo).getByText(/restantes/)).toBeVisible();
 });
 

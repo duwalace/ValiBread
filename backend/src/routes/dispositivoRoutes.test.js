@@ -31,7 +31,8 @@ const consulta = {
   eq: vi.fn().mockReturnThis(),
   ilike: vi.fn().mockReturnThis(),
   order: vi.fn().mockReturnThis(),
-  limit: vi.fn().mockReturnThis(),
+  // A consulta termina em limit() e devolve todas as linhas da etiqueta; maybeSingle guarda a resposta.
+  limit: vi.fn(() => consulta.maybeSingle()),
   maybeSingle: vi.fn(),
 };
 const uso = {
@@ -110,6 +111,15 @@ describe('Leitor RFID com LCD', () => {
     expect(resposta.body).toMatchObject({
       data_entrada: null, data_validade: null, setor: 'Expedição', lote: 'P01',
     });
+  });
+
+  it('etiqueta reutilizada: mostra o pacote atual, não o excluído', async () => {
+    const excluido = { ...pacoteEmEstoque.data, id_rfid: 2, status: 'INATIVO', pacote: { ...pacoteEmEstoque.data.pacote, id_pacote: 4, status: 'EXCLUIDO' } };
+    consulta.maybeSingle.mockResolvedValue({ data: [excluido, pacoteEmEstoque.data] });
+    uso.maybeSingle.mockResolvedValue(associacao('Operador'));
+    const resposta = await requisitar('/consultar').send({ epc: selecao.epc, operacao: 'saida' });
+    expect(resposta.status).toBe(200);
+    expect(resposta.body).toMatchObject({ id_rfid: pacoteEmEstoque.data.id_rfid, id_pacote: pacoteEmEstoque.data.pacote.id_pacote });
   });
 
   it('a etiqueta lida em qualquer modo aparece na Leitura Avulsa de quem está com o leitor', async () => {

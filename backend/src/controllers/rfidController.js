@@ -172,13 +172,15 @@ export const consultarEpcAvulso = async (req, res) => {
     return res.status(400).json({ erro: 'Informe um EPC ou UID hexadecimal de 4 a 32 bytes.' });
   }
   try {
-    const { etiqueta, envio } = await buscarSituacaoEtiqueta(epc);
+    const { etiqueta, emUso, envio } = await buscarSituacaoEtiqueta(epc);
     return res.json({
       epc,
       ja_cadastrado: !!etiqueta,
+      // Etiqueta sem produto no estoque (nova, expedida ou excluída) pode receber um produto novo.
+      pode_cadastrar: !emUso && !envio,
       etiqueta: etiqueta ? { id_rfid: etiqueta.id_rfid, status: etiqueta.status } : null,
       pacote: etiqueta?.pacote ?? null,
-      envio_pendente: !etiqueta && envio ? {
+      envio_pendente: !emUso && envio ? {
         id: envio.id, id_leitor: envio.id_leitor, quantidade: envio.quantidade,
         recebido_em: envio.recebido_em, produto: envio.produto?.nome ?? null,
       } : null,

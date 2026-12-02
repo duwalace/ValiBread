@@ -2,6 +2,8 @@
  * Operações RFID do leitor físico executadas no PostgreSQL por funções transacionais.
  * O cliente Supabase apenas invoca a RPC; não há sequência de writes no Node.
  */
+import { escolherEtiquetaAtual } from './etiquetaAtual.js';
+
 export const criarDispositivoService = (supabase) => ({
   async cadastrar({ epc, produto, quantidade, setor, lote }) {
     const { data, error } = await supabase.rpc("rfid_dispositivo_cadastrar", {
@@ -39,11 +41,11 @@ export const criarDispositivoService = (supabase) => ({
       .eq("epc", epc)
       .ilike("pacote.movimentacao_estoque.tipo_movimentacao", "Entrada")
       .order("data_hora", { referencedTable: "pacote.movimentacao_estoque", ascending: true })
-      .limit(1, { referencedTable: "pacote.movimentacao_estoque" })
-      .maybeSingle();
+      .limit(1, { referencedTable: "pacote.movimentacao_estoque" });
 
     if (error) throw error;
-    return data;
+    // Etiqueta reutilizada: mostra o pacote atual, não um que já saiu do estoque.
+    return escolherEtiquetaAtual(data);
   },
 
   /** Envio do leitor aguardando confirmação no painel (a etiqueta ainda não tem pacote). */
