@@ -88,6 +88,8 @@ constexpr uint8_t MAX_DIGITOS = 3;
 constexpr int PENDENTE = -1;
 constexpr int URL_HTTP_INVALIDA = -1000;
 constexpr int CA_HTTPS_AUSENTE = -1001;
+constexpr int CONEXAO_OCUPADA = -1002;
+constexpr unsigned long ESPERA_TRAVA_HTTP_MS = 2UL * TIMEOUT_HEARTBEAT_MS + 2000;
 constexpr size_t TAMANHO_MAXIMO_RESPOSTA = 4096;
 constexpr size_t TAMANHO_MAXIMO_PAGINA_LOCAIS = 12 * 1024;
 constexpr uint8_t LOCAIS_POR_PAGINA = 20;
@@ -292,8 +294,21 @@ int selecionarNumero(const char* titulo, uint8_t totalDigitos) {
   return PENDENTE;
 }
 
+// Procura uma etiqueta no campo. Usa WUPA, e não REQA (PICC_IsNewCardPresent), porque a etiqueta
+// lida na operação anterior fica em HALT e só responde a WUPA enquanto não sair do campo.
+// Assim a mesma etiqueta pode ser usada em operações seguidas sem afastar e aproximar.
+bool detectarEtiqueta() {
+  byte atqa[2];
+  byte tamanho = sizeof(atqa);
+  leitor.PCD_WriteRegister(MFRC522::TxModeReg, 0x00);
+  leitor.PCD_WriteRegister(MFRC522::RxModeReg, 0x00);
+  leitor.PCD_WriteRegister(MFRC522::ModWidthReg, 0x26);
+  const MFRC522::StatusCode status = leitor.PICC_WakeupA(atqa, &tamanho);
+  return status == MFRC522::STATUS_OK || status == MFRC522::STATUS_COLLISION;
+}
+
 bool lerCodigoFita() {
-  if (!leitor.PICC_IsNewCardPresent() || !leitor.PICC_ReadCardSerial()) return false;
+  if (!detectarEtiqueta() || !leitor.PICC_ReadCardSerial()) return false;
 
   constexpr char HEXADECIMAL[] = "0123456789ABCDEF";
   char codigo[2 * sizeof(leitor.uid.uidByte) + 1] = {};
@@ -318,6 +333,7 @@ bool lerCodigoFita() {
 
 // Mostra o resultado e volta sozinho ao menu. O gatilho volta na hora.
 void finalizar(const char* mensagem, const char* detalhe, bool erro) {
+  Serial.printf("[LCD] %s / %s\n", mensagem, detalhe);
   mudarEstado(FINALIZA);
   voltarAposErro = erro;
   exibirTela(mensagem, detalhe);
@@ -407,7 +423,11 @@ int requisitarApiDireto(const String& url, const JsonDocument* dados, uint16_t t
 // Operações do leitor esperam o heartbeat terminar (no máximo TIMEOUT_HEARTBEAT_MS).
 int requisitarApi(const String& url, const JsonDocument* dados, uint16_t timeoutMs,
                   String* resposta = nullptr) {
-  if (travaHttp) xSemaphoreTake(travaHttp, portMAX_DELAY);
+  // Espera limitada: se o heartbeat demorar demais, a operação falha com aviso em vez de travar.
+  if (travaHttp && xSemaphoreTake(travaHttp, pdMS_TO_TICKS(ESPERA_TRAVA_HTTP_MS)) != pdTRUE) {
+    Serial.println("[HTTP] Conexao ocupada; operacao nao enviada.");
+    return CONEXAO_OCUPADA;
+  }
   const int codigo = requisitarApiDireto(url, dados, timeoutMs, resposta);
   if (travaHttp) xSemaphoreGive(travaHttp);
   return codigo;
@@ -418,6 +438,8 @@ void exibirErroEnvio(int codigo) {
     finalizar("Erro no envio", "URL HTTP inval.", true);
   } else if (codigo == CA_HTTPS_AUSENTE) {
     finalizar("Falha no HTTPS", "Configure a CA", true);
+  } else if (codigo == CONEXAO_OCUPADA) {
+    finalizar("Conexao ocupada", "Tente de novo", true);
   } else if (codigo > 0) {
     char detalhe[COLUNAS_LCD + 1];
     snprintf(detalhe, sizeof(detalhe), "HTTP %d", codigo);
@@ -751,7 +773,8 @@ void enviarOperacao() {
     resposta = "";
     codigo = requisitarApi(montarUrlRfid(rota), &dados, TIMEOUT_HTTP_MS, &resposta);
     Serial.printf("[Operacao RFID] Tentativa %u, resultado HTTP: %d\n", tentativa, codigo);
-    const bool falhaDeRede = codigo < 0 && codigo != URL_HTTP_INVALIDA && codigo != CA_HTTPS_AUSENTE;
+    const bool falhaDeRede = codigo < 0 && codigo != URL_HTTP_INVALIDA && codigo != CA_HTTPS_AUSENTE &&
+                             codigo != CONEXAO_OCUPADA;
     if (!falhaDeRede || WiFi.status() != WL_CONNECTED) break;
     if (tentativa < TENTATIVAS_OPERACAO) exibirTela("Reenviando...", "Aguarde");
   }
@@ -767,7 +790,8 @@ void enviarOperacao() {
         return;
       }
     }
-  } else if (codigo == URL_HTTP_INVALIDA || codigo == CA_HTTPS_AUSENTE || (codigo >= 400 && codigo < 500)) {
+  } else if (codigo == URL_HTTP_INVALIDA || codigo == CA_HTTPS_AUSENTE || codigo == CONEXAO_OCUPADA ||
+             (codigo >= 400 && codigo < 500)) {
     exibirErroRfid(codigo, resposta);
     return;
   }
@@ -848,7 +872,8 @@ void setup() {
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     if (aguardaRelogioHttps()) configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
     if (!montarUrlRfid("/api/rfid/heartbeat").isEmpty() && RFID_API_KEY[0] != '\0') {
-      if (xTaskCreate(tarefaHeartbeat, "rfid-heartbeat", 8192, nullptr, 1, nullptr) != pdPASS) {
+      // O TLS (mbedtls) roda na pilha da tarefa: 8 KB é pouco para a negociação com o Render.
+      if (xTaskCreate(tarefaHeartbeat, "rfid-heartbeat", 12288, nullptr, 1, nullptr) != pdPASS) {
         Serial.println("[Heartbeat] Nao foi possivel iniciar a tarefa.");
       }
     } else {
@@ -869,6 +894,7 @@ void loop() {
       const int modo = selecionarDeLista("Modo", MODOS, sizeof(MODOS) / sizeof(MODOS[0]));
       if (modo == PENDENTE) break;
       modoAtual = static_cast<Modo>(modo);
+      Serial.printf("[Modo] %s\n", MODOS[modoAtual]);
       mudarEstado(modoAtual == CADASTRO ? CAD_PRODUTO : AGUARDA_LEITURA);
       break;
     }
@@ -891,7 +917,12 @@ void loop() {
       break;
     case AGUARDA_LEITURA:
       if (telaNova) {
-        const byte versao = leitor.PCD_ReadRegister(MFRC522::VersionReg);
+        byte versao = leitor.PCD_ReadRegister(MFRC522::VersionReg);
+        if (versao == 0x00 || versao == 0xFF) {
+          Serial.println("[RFID] RC522 sem resposta; reiniciando o modulo.");
+          leitor.PCD_Init();
+          versao = leitor.PCD_ReadRegister(MFRC522::VersionReg);
+        }
         if (versao == 0x00 || versao == 0xFF) {
           Serial.printf("[RFID] RC522 sem resposta no SPI (versao 0x%02X).\n", versao);
           finalizar("RC522 sem sinal", "Confira o SPI", true);
