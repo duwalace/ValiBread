@@ -344,6 +344,8 @@ bool exibirRecusa(const String& codigo) {
     {"REGISTRO_ALTERADO", "Registro mudou", "Leia a fita"},
     {"ETIQUETA_INATIVA", "Tag inativa", "Veja o painel"},
     {"TAG_SEM_VINCULO", "Fita sem vinculo", "Confira a tag"},
+    {"TAG_JA_CADASTRADA", "Tag cadastrada", "Use modo Leitura"},
+    {"TAG_EM_ESPERA", "Tag na fila", "Confirme painel"},
   };
   for (const Recusa& recusa : RECUSAS) {
     if (codigo == recusa.codigo) {

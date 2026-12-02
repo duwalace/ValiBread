@@ -38,6 +38,7 @@ const uso = {
   is: vi.fn().mockReturnThis(),
   maybeSingle: vi.fn(),
 };
+const pendente = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
 let permiteExclusao = true;
 const associacao = (perfil = 'Gerente', ativo = true) => ({
   data: { id_uso: 12, id_usuario: 5, operador: 'Gil', setor: 'Expedição', funcionario: { ativo, perfil: { nome: perfil } } },
@@ -50,8 +51,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   permiteExclusao = true;
   uso.maybeSingle.mockResolvedValue({ data: null });
+  pendente.maybeSingle.mockResolvedValue({ data: null });
   supabase.from.mockImplementation((tabela) => {
     if (tabela === 'rfid_etiqueta') return consulta;
+    if (tabela === 'cadastro_rfid_pendente') return pendente;
     if (tabela === 'rfid_uso_leitor') return uso;
     expect(tabela).toBe('rfid_dispositivo_credencial');
     return { select: (campos) => ({ eq: () => ({ maybeSingle: async () => ({
@@ -104,6 +107,17 @@ describe('Leitor RFID com LCD', () => {
     expect(resposta.body).toMatchObject({
       data_entrada: null, data_validade: null, setor: 'Expedição', lote: 'P01',
     });
+  });
+
+  it('diz que a etiqueta está na fila do painel em vez de "sem vínculo"', async () => {
+    consulta.maybeSingle.mockResolvedValueOnce({ data: null });
+    pendente.maybeSingle.mockResolvedValueOnce({ data: { id: 'envio-1', id_leitor: 3 } });
+    const resposta = await requisitar('/consultar').send({ epc: '04:a1:f0:0b' });
+    expect(resposta.status).toBe(404);
+    expect(resposta.body.codigo).toBe('TAG_EM_ESPERA');
+    // O EPC chega ao banco no mesmo formato usado pelo cadastro.
+    expect(consulta.eq).toHaveBeenCalledWith('epc', '04A1F00B');
+    expect(pendente.eq).toHaveBeenCalledWith('epc', '04A1F00B');
   });
 
   it.each([

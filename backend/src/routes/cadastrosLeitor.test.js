@@ -68,6 +68,17 @@ describe('Cadastros do leitor de mão', () => {
     expect(emit).toHaveBeenCalledWith('rfid:fila-atualizada', { id_leitor: 3 });
   });
 
+  it.each([
+    ['TAG_JA_CADASTRADA', 'Esta etiqueta já está cadastrada. Use o modo Leitura para ver o pacote.'],
+    ['TAG_EM_ESPERA', 'Esta etiqueta já está na fila de outro leitor. Confirme ou descarte o envio no painel.'],
+    ['SEM_ASSOCIACAO', 'O leitor não está associado a um funcionário.'],
+  ])('devolve ao LCD o motivo exato da recusa do cadastro: %s', async (codigo, erro) => {
+    rpc.mockResolvedValueOnce({ error: { code: codigo === 'SEM_ASSOCIACAO' ? '42501' : '23505', message: erro, hint: codigo } });
+    const resposta = await enviar().send(envio);
+    expect(resposta.status).toBe(codigo === 'SEM_ASSOCIACAO' ? 403 : 409);
+    expect(resposta.body).toEqual({ erro, codigo });
+  });
+
   it('rejeita quantidade zero, lote digitado e ID inválido antes da gravação', async () => {
     expect((await enviar().send({ ...envio, quantidade: 0 })).status).toBe(400);
     expect((await enviar().send({ ...envio, id_local: undefined, lote: '07' })).status).toBe(400);

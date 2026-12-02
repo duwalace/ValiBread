@@ -46,6 +46,14 @@ export const criarDispositivoService = (supabase) => ({
     return data;
   },
 
+  /** Envio do leitor aguardando confirmação no painel (a etiqueta ainda não tem pacote). */
+  async buscarEnvioPendente(epc) {
+    const { data, error } = await supabase.from("cadastro_rfid_pendente")
+      .select("id,id_leitor").eq("epc", epc).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+
   /**
    * Associação vigente do leitor, com o perfil atual do funcionário e a autorização
    * de exclusão do dispositivo. A decisão final é sempre refeita na transação.

@@ -14,7 +14,8 @@ import { idRfidValido } from '../services/acessoRfid.js';
 
 const dispositivoService = criarDispositivoService(supabase);
 
-const normalizarEpc = (epc) => String(epc ?? '').trim().toUpperCase();
+// Mesma regra do banco (rfid_normalizar_epc): sem espaços, ':' ou '-', em maiúsculas.
+const normalizarEpc = (epc) => String(epc ?? '').replace(/[\s:-]/g, '').toUpperCase();
 const diaBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 const lerEpc = (valor) => {
   if (typeof valor !== 'string') return null;
@@ -90,6 +91,10 @@ export const consultar = async (req, res) => {
     const etiqueta = await dispositivoService.consultar(epc);
     const pacote = etiqueta?.pacote;
     if (!pacote) {
+      // A etiqueta pode estar na fila do painel: o cadastro a reconhece, então a consulta também.
+      if (await dispositivoService.buscarEnvioPendente(epc)) {
+        return recusar(res, 404, 'TAG_EM_ESPERA', 'Esta etiqueta está aguardando confirmação no painel RFID.');
+      }
       return recusar(res, 404, 'TAG_SEM_VINCULO', 'Registro não encontrado.');
     }
     res.locals.auditoria = {
