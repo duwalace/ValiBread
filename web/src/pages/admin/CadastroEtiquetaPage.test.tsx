@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, it, vi } from "vitest";
 import { CadastroEtiquetaPage } from "./CadastroEtiquetaPage";
 import { MemoryRouter } from "react-router-dom";
-import { confirmarCadastroLeitor, encerrarUsoLeitorRfid, fetchCadastrosLeitor, fetchUsosAtivosLeitorRfid, type CadastroLeitorPendente, type RfidScan } from "@/lib/adminService";
+import { confirmarCadastroLeitor, consultarEpcAvulso, encerrarUsoLeitorRfid, excluirPacoteLogico, fetchCadastrosLeitor, fetchUsosAtivosLeitorRfid, registrarSaidaPeloSite, restaurarPacote, type CadastroLeitorPendente, type RfidScan, type SituacaoEtiqueta } from "@/lib/adminService";
 import { useAuth } from "@/contexts/AuthContext";
 
 const local = { id_local: 7, codigo: "LT-07", localizacao: "Estoque seco", ativo: true };
@@ -24,6 +24,7 @@ const envioLegado: CadastroLeitorPendente = {
 const { socket } = vi.hoisted(() => ({
   socket: {
     on: vi.fn(),
+    emit: vi.fn(),
     disconnect: vi.fn(),
     io: { on: vi.fn() },
   },
@@ -43,9 +44,12 @@ vi.mock("@/lib/adminService", () => ({
   fetchCadastrosLeitor: vi.fn(),
   confirmarCadastroLeitor: vi.fn(),
   descartarCadastroLeitor: vi.fn(),
+  registrarSaidaPeloSite: vi.fn(),
+  excluirPacoteLogico: vi.fn(),
+  restaurarPacote: vi.fn(),
 }));
 
-const autenticar = (role: "Operador" | "Gerente") => {
+const autenticar = (role: "Operador" | "Gerente" | "Admin") => {
   vi.mocked(useAuth).mockReturnValue({ user: { id: "1", name: "Joana", role }, role, logout: vi.fn() });
 };
 
@@ -176,3 +180,133 @@ it("permite selecionar um local para um envio legado e mostra o lote de fabrica�
   expect(screen.getByText("01", { exact: true })).toBeVisible();
   expect(await screen.findByRole("combobox", { name: "Local de armazenamento" })).toHaveTextContent("LT-07 — Estoque seco");
 });
+
+// ── Leitura Avulsa: situação da etiqueta e operações ───────────────
+
+const situacaoEmEstoque = (status: "EM_ESTOQUE" | "EXCLUIDO" = "EM_ESTOQUE"): SituacaoEtiqueta => ({
+  epc: "B3591A14",
+  ja_cadastrado: true,
+  etiqueta: { id_rfid: 3, status: status === "EXCLUIDO" ? "INATIVO" : "ATIVO" },
+  pacote: {
+    id_pacote: 10, status, quantidade: 4, setor: "Expedição",
+    excluido_em: status === "EXCLUIDO" ? "2026-12-02T10:00:00Z" : null,
+    lote: { codigo_lote: "L1", data_validade: "2026-12-10", produto: { nome: "Pão francês" } },
+  },
+  envio_pendente: null,
+});
+
+async function receberEtiqueta(epc = "B3591A14", origem: RfidScan["origem"] = "menu") {
+  // Usa o socket da página montada por último.
+  const receber = socket.on.mock.calls.filter(([evento]) => evento === "rfid:scan").at(-1)?.[1];
+  act(() => receber({ epc, id_leitura: 0, id_leitor: 1, data_hora: "2026-12-02T12:00:00Z", rssi: null, ja_cadastrado: true, pacote: null, origem }));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /Leitura avulsa/ }), { button: 0 });
+}
+
+it("o Operador registra a saída de uma etiqueta lida no menu do leitor", async () => {
+  vi.mocked(consultarEpcAvulso).mockResolvedValue(situacaoEmEstoque());
+  vi.mocked(registrarSaidaPeloSite).mockResolvedValue(undefined);
+  renderizarPagina();
+  await screen.findByRole("button", { name: /Pão de forma/ });
+  await receberEtiqueta();
+
+  expect(await screen.findByText("Pão francês")).toBeVisible();
+  expect(screen.getByText("Lida no menu do leitor")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Excluir pacote/ })).toBeNull();
+  expect(screen.queryByText(/Associar ao Estoque/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Registrar saída/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(registrarSaidaPeloSite).toHaveBeenCalledWith({ epc: "B3591A14", id_pacote: 10, id_leitura: 0 }));
+});
+
+it("o Gerente exclui com motivo e só o Administrador vê a restauração", async () => {
+  autenticar("Gerente");
+  vi.mocked(consultarEpcAvulso).mockResolvedValue(situacaoEmEstoque());
+  vi.mocked(excluirPacoteLogico).mockResolvedValue(undefined as never);
+  const { unmount } = renderizarPagina();
+  await screen.findByRole("link", { name: "Associar leitores" });
+  await receberEtiqueta();
+
+  fireEvent.click(await screen.findByRole("button", { name: /Excluir pacote/ }));
+  const confirmar = await screen.findByRole("button", { name: "Confirmar" });
+  expect(confirmar).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Embalagem violada" } });
+  fireEvent.click(confirmar);
+  await waitFor(() => expect(excluirPacoteLogico).toHaveBeenCalledWith({ id: 10, motivo: "Embalagem violada" }));
+  unmount();
+
+  vi.mocked(consultarEpcAvulso).mockResolvedValue(situacaoEmEstoque("EXCLUIDO"));
+  renderizarPagina();
+  await screen.findByRole("link", { name: "Associar leitores" });
+  await receberEtiqueta();
+  expect(await screen.findByText(/Só o Administrador pode restaurar/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Restaurar pacote/ })).toBeNull();
+});
+
+it("o Administrador restaura um pacote excluído", async () => {
+  autenticar("Admin");
+  vi.mocked(consultarEpcAvulso).mockResolvedValue(situacaoEmEstoque("EXCLUIDO"));
+  vi.mocked(restaurarPacote).mockResolvedValue(undefined as never);
+  renderizarPagina();
+  await screen.findByRole("link", { name: "Associar leitores" });
+  await receberEtiqueta();
+
+  expect(screen.queryByRole("button", { name: /Registrar saída/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /Restaurar pacote/ }));
+  fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Excluído por engano" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(restaurarPacote).toHaveBeenCalledWith({ id: 10, motivo: "Excluído por engano" }));
+});
+
+it("uma etiqueta na fila do leitor não abre o cadastro pelo site", async () => {
+  vi.mocked(consultarEpcAvulso).mockResolvedValue({
+    epc: "04A1B2C3", ja_cadastrado: false, etiqueta: null, pacote: null,
+    envio_pendente: { id: "e1", id_leitor: 1, quantidade: 2, recebido_em: "2026-12-02T12:00:00Z", produto: "Pão de forma" },
+  });
+  renderizarPagina();
+  await screen.findByRole("button", { name: /Pão de forma/ });
+  await receberEtiqueta("04A1B2C3", "cadastro");
+
+  expect(await screen.findByText(/aguardando confirmação/)).toBeVisible();
+  expect(screen.queryByText(/Associar ao Estoque/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar na fila do leitor" }));
+  expect(screen.getByRole("tab", { name: "Leitor de mão" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("uma nova etiqueta substitui a anterior, mas não apaga um cadastro em preenchimento", async () => {
+  vi.mocked(consultarEpcAvulso).mockImplementation(async (epc) => epc === "B3591A14"
+    ? situacaoEmEstoque()
+    : { epc, ja_cadastrado: false, etiqueta: null, pacote: null, envio_pendente: null });
+  renderizarPagina();
+  await screen.findByRole("button", { name: /Pão de forma/ });
+  await receberEtiqueta("04A1B2C3");
+  expect(await screen.findByText(/Associar ao Estoque/)).toBeVisible();
+
+  await receberEtiqueta("B3591A14");
+  expect(await screen.findByText("Pão francês")).toBeVisible();
+
+  await receberEtiqueta("04A1B2C3");
+  fireEvent.change(await screen.findByLabelText(/Quantidade/), { target: { value: "3" } });
+  await receberEtiqueta("B3591A14");
+  expect(screen.getByText("04A1B2C3")).toBeVisible();
+  expect(screen.queryByText("Pão francês")).toBeNull();
+});
+
+it("a gestão escolhe qual leitor acompanhar; o Operador vê só o leitor associado", async () => {
+  // O jsdom não implementa estas APIs usadas pelo Select.
+  Element.prototype.scrollIntoView ??= vi.fn();
+  Element.prototype.hasPointerCapture ??= vi.fn(() => false);
+  const { unmount } = renderizarPagina();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /Leitura avulsa/ }), { button: 0 });
+  expect(await screen.findByText("Mostrando as leituras do leitor associado a você.")).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "Acompanhar leitor" })).toBeNull();
+  unmount();
+
+  autenticar("Gerente");
+  renderizarPagina();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /Leitura avulsa/ }), { button: 0 });
+  const seletor = await screen.findByRole("combobox", { name: "Acompanhar leitor" });
+  fireEvent.click(seletor);
+  fireEvent.click(await screen.findByRole("option", { name: /#1 · RFID-ENT-001/ }));
+  expect(socket.emit).toHaveBeenCalledWith("rfid:acompanhar", 1, expect.any(Function));
+});
+

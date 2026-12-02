@@ -1,7 +1,7 @@
 import supabase from '../config/supabase.js';
 import { inteiroPositivo, validadeIso } from '../services/cadastroRfidService.js';
 import { obterCodigoErroRfid, obterStatusErroRfid } from '../services/dispositivoService.js';
-import { notificarPainelRfid } from '../services/acessoRfid.js';
+import { notificarLeituraRfid, notificarPainelRfid } from '../services/acessoRfid.js';
 
 const uuidValido = (id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const locaisPorPagina = 20;
@@ -33,6 +33,9 @@ export const receberCadastroLeitor = async (req, res) => {
   if (error) return responderErro(res, error);
   res.locals.auditoria = { ...res.locals.auditoria, resultado: 'CONCLUIDA' };
   await notificarPainelRfid('rfid:fila-atualizada', { id_leitor: leitor });
+  await notificarLeituraRfid(leitor, {
+    epc, id_leitura: 0, data_hora: new Date().toISOString(), rssi: null, ja_cadastrado: false, pacote: null, origem: 'cadastro',
+  });
   return res.status(202).json({ id: data, mensagem: 'Recebido. Revise e confirme no painel RFID.' });
 };
 

@@ -6,10 +6,12 @@ import {
   registrarSinalLeitor,
   listarLeitoresDisponiveis,
   buscarIdUsoAtivo,
+  buscarSituacaoEtiqueta,
 } from '../models/rfidModel.js';
+import supabase from '../config/supabase.js';
 import { inteiroPositivo, salvarOperacaoRfid, validadeIso } from '../services/cadastroRfidService.js';
 import { leitorComSinalRecente, LIMITE_SINAL_LEITOR_SEGUNDOS } from '../services/sinalLeitorService.js';
-import { idRfidValido, notificarPainelRfid } from '../services/acessoRfid.js';
+import { idRfidValido, notificarLeituraRfid } from '../services/acessoRfid.js';
 
 const normalizarEpcAvulso = (epc) => typeof epc === 'string'
   ? epc.trim().replace(/\s+/g, '').toUpperCase()
@@ -152,7 +154,7 @@ export const scanRfid = async (req, res) => {
       console.warn('[scanRfid] Não foi possível atualizar o sinal do leitor:', error.message);
     }
 
-    await notificarPainelRfid('rfid:scan', payload);
+    await notificarLeituraRfid(idLeitor, { ...payload, origem: 'menu' });
 
     return res.status(200).json({
       mensagem: 'Leitura recebida.',
@@ -170,8 +172,17 @@ export const consultarEpcAvulso = async (req, res) => {
     return res.status(400).json({ erro: 'Informe um EPC ou UID hexadecimal de 4 a 32 bytes.' });
   }
   try {
-    const etiqueta = await buscarEtiquetaPorEpc(epc);
-    return res.json({ epc, ja_cadastrado: !!etiqueta, pacote: etiqueta?.pacote ?? null });
+    const { etiqueta, envio } = await buscarSituacaoEtiqueta(epc);
+    return res.json({
+      epc,
+      ja_cadastrado: !!etiqueta,
+      etiqueta: etiqueta ? { id_rfid: etiqueta.id_rfid, status: etiqueta.status } : null,
+      pacote: etiqueta?.pacote ?? null,
+      envio_pendente: !etiqueta && envio ? {
+        id: envio.id, id_leitor: envio.id_leitor, quantidade: envio.quantidade,
+        recebido_em: envio.recebido_em, produto: envio.produto?.nome ?? null,
+      } : null,
+    });
   } catch (error) {
     console.error('[Consulta EPC avulso]', error.message);
     return res.status(500).json({ erro: 'Não foi possível consultar esta etiqueta.' });
@@ -189,4 +200,48 @@ export const cadastrarEtiqueta = async (req, res) => {
     p_epc: epc, p_produto: id_produto, p_local: id_local,
     p_quantidade: quantidade, p_fabricacao: data_fabricacao ?? null, p_validade: data_validade ?? null,
   });
+};
+
+const EM_ARMAZENAMENTO = ['EM_ESTOQUE', 'SEPARADO'];
+
+/**
+ * POST /api/rfid/saida  { epc, id_pacote, id_leitura? }
+ * Saída pela Leitura Avulsa do site, para Administrador, Gerente e Operador.
+ * A etiqueta precisa estar ativa e ligada ao pacote; o banco faz a troca de status
+ * e grava a movimentação na mesma transação, em nome de quem está logado.
+ */
+export const registrarSaidaPeloSite = async (req, res) => {
+  const epc = normalizarEpcAvulso(req.body?.epc);
+  const idPacote = req.body?.id_pacote;
+  const idLeitura = req.body?.id_leitura;
+  if (!epcAvulsoValido(epc) || !idRfidValido(idPacote) || (idLeitura != null && idLeitura !== 0 && !idRfidValido(idLeitura))) {
+    return res.status(400).json({ erro: 'Informe a etiqueta e o pacote da leitura.' });
+  }
+  res.locals.auditoria = { operacao: 'saida_site', epc, id_pacote: Number(idPacote) };
+  try {
+    const { etiqueta } = await buscarSituacaoEtiqueta(epc);
+    if (!etiqueta || etiqueta.pacote?.id_pacote !== Number(idPacote)) {
+      return res.status(409).json({ erro: 'A etiqueta não pertence mais a esse pacote. Leia a etiqueta de novo.' });
+    }
+    if (etiqueta.status !== 'ATIVO') {
+      return res.status(409).json({ erro: 'A etiqueta está inativa ou extraviada.' });
+    }
+    if (!EM_ARMAZENAMENTO.includes(etiqueta.pacote.status)) {
+      return res.status(409).json({ erro: 'O pacote não está em estoque.' });
+    }
+    res.locals.auditoria.produto = etiqueta.pacote.lote?.produto?.nome ?? null;
+    const { data, error } = await supabase.rpc('pacote_atualizar_status', {
+      p_id_pacote: Number(idPacote), p_novo_status: 'EXPEDIDO', p_id_usuario: req.usuario.id_usuario,
+    });
+    if (error) {
+      if (['22023', '55000'].includes(error.code)) return res.status(409).json({ erro: 'O pacote não está mais em estoque.' });
+      if (error.code === 'P0002') return res.status(404).json({ erro: 'Pacote não encontrado.' });
+      throw error;
+    }
+    res.locals.auditoria.resultado = 'CONCLUIDA';
+    return res.json({ sucesso: true, epc, id_pacote: Number(idPacote), situacao: 'EXPEDIDO', ...data });
+  } catch (error) {
+    console.error('[Saída pelo site]', error.code ?? error.message);
+    return res.status(500).json({ erro: 'Não foi possível registrar a saída.' });
+  }
 };

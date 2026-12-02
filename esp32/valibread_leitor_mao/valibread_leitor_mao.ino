@@ -30,6 +30,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
+#include <freertos/queue.h>
 
 #include "valibread_leitor_mao.local.h"
 
@@ -95,6 +96,13 @@ constexpr size_t TAMANHO_MAXIMO_PAGINA_LOCAIS = 12 * 1024;
 constexpr uint8_t LOCAIS_POR_PAGINA = 20;
 constexpr unsigned long INTERVALO_TEXTO_LOTE_MS = 1500;
 constexpr time_t DATA_MINIMA_TLS = 1577836800;
+// Etiqueta aproximada com o leitor no menu: vai para a Leitura Avulsa do site.
+constexpr unsigned long INTERVALO_VARREDURA_MENU_MS = 150;
+constexpr unsigned long REPETICAO_MESMA_TAG_MS = 5000;
+constexpr unsigned long MOSTRAR_AVISO_SITE_MS = 2500;
+constexpr unsigned long LIMITE_AVISO_SITE_MS = 30000;
+constexpr uint8_t TAMANHO_FILA_SITE = 3;
+constexpr size_t TAMANHO_UID_TEXTO = 21;  // até 10 bytes em hexadecimal + '\0'
 
 enum Modo { CADASTRO, LEITURA, SAIDA, EXCLUSAO };
 enum Estado {
@@ -191,6 +199,19 @@ uint8_t digitoAtual = 0;
 
 // Uma conexão HTTPS por vez: duas sessões TLS simultâneas esgotam a memória do ESP32.
 SemaphoreHandle_t travaHttp = nullptr;
+
+// Leituras feitas no menu esperam aqui; a tarefa "rfid-site" envia uma por vez.
+struct LeituraSite { char uid[TAMANHO_UID_TEXTO]; };
+enum EnvioSite : uint8_t { ENVIO_NENHUM, ENVIO_ANDAMENTO, ENVIO_OK, ENVIO_FALHA };
+QueueHandle_t filaSite = nullptr;
+volatile uint8_t estadoEnvioSite = ENVIO_NENHUM;  // escrito pela tarefa, lido pelo loop (só o loop usa o LCD)
+bool avisoSiteAtivo = false;
+uint8_t avisoSiteMostrado = ENVIO_NENHUM;
+unsigned long avisoSiteEm = 0;
+unsigned long avisoSiteFinalEm = 0;
+unsigned long ultimaVarreduraMenuEm = 0;
+String ultimoUidMenu;
+unsigned long ultimoUidMenuEm = 0;
 
 void mudarEstado(Estado destino);
 EventoBotao lerBotoes(unsigned long agora);
@@ -307,9 +328,9 @@ bool detectarEtiqueta() {
   return status == MFRC522::STATUS_OK || status == MFRC522::STATUS_COLLISION;
 }
 
-bool lerCodigoFita() {
-  if (!detectarEtiqueta() || !leitor.PICC_ReadCardSerial()) return false;
-
+// Lê o UID da etiqueta que respondeu e a coloca em HALT.
+bool lerUidAtual(String& destino) {
+  if (!leitor.PICC_ReadCardSerial()) return false;
   constexpr char HEXADECIMAL[] = "0123456789ABCDEF";
   char codigo[2 * sizeof(leitor.uid.uidByte) + 1] = {};
   const byte tamanho = leitor.uid.size;
@@ -324,8 +345,12 @@ bool lerCodigoFita() {
   leitor.PICC_HaltA();
   leitor.PCD_StopCrypto1();
   if (!uidValido) return false;
+  destino = codigo;
+  return true;
+}
 
-  codigoFita = codigo;
+bool lerCodigoFita() {
+  if (!detectarEtiqueta() || !lerUidAtual(codigoFita)) return false;
   Serial.print("[RFID] UID capturado: ");
   Serial.println(codigoFita);
   return true;
@@ -804,6 +829,86 @@ bool aguardaRelogioHttps() {
          time(nullptr) < DATA_MINIMA_TLS;
 }
 
+// Envia uma etiqueta lida no menu para a Leitura Avulsa. Retorna o código HTTP.
+int enviarLeituraAoSite(const char* uid) {
+  JsonDocument dados;
+  dados["epc"] = uid;
+  dados["rssi"] = nullptr;  // o RC522 não informa a intensidade do sinal
+  const int codigo = requisitarApi(montarUrlRfid("/api/rfid/scan"), &dados, TIMEOUT_HTTP_MS);
+  Serial.printf("[Site] Etiqueta %s enviada a Leitura Avulsa: HTTP %d\n", uid, codigo);
+  return codigo;
+}
+
+// Envia a próxima etiqueta da fila. A tarefa espera para sempre; o simulador chama com espera 0.
+bool processarProximaLeituraSite(TickType_t espera) {
+  LeituraSite leitura;
+  if (!filaSite || xQueueReceive(filaSite, &leitura, espera) != pdTRUE) return false;
+  estadoEnvioSite = ENVIO_ANDAMENTO;
+  estadoEnvioSite = enviarLeituraAoSite(leitura.uid) == 200 ? ENVIO_OK : ENVIO_FALHA;
+  return true;
+}
+
+void tarefaLeituraSite(void*) {
+  for (;;) processarProximaLeituraSite(portMAX_DELAY);
+}
+
+// No menu, só etiquetas recém-aproximadas respondem (REQA): a que acabou de passar por um modo
+// fica em HALT e não é reenviada enquanto continuar perto da antena.
+void varrerEtiquetaNoMenu(unsigned long agora) {
+  if (!filaSite || agora - ultimaVarreduraMenuEm < INTERVALO_VARREDURA_MENU_MS) return;
+  ultimaVarreduraMenuEm = agora;
+  String uid;
+  if (!leitor.PICC_IsNewCardPresent() || !lerUidAtual(uid)) return;
+  if (uid == ultimoUidMenu && agora - ultimoUidMenuEm < REPETICAO_MESMA_TAG_MS) return;
+  ultimoUidMenu = uid;
+  ultimoUidMenuEm = agora;
+  Serial.printf("[Menu] Etiqueta %s aproximada no menu.\n", uid.c_str());
+
+  char titulo[COLUNAS_LCD + 1];
+  // UID de 4 bytes cabe com "Tag "; os de 7 e 10 bytes aparecem sozinhos (cortados em 16 colunas).
+  snprintf(titulo, sizeof(titulo), uid.length() <= COLUNAS_LCD - 4 ? "Tag %s" : "%s", uid.c_str());
+  avisoSiteAtivo = true;
+  avisoSiteEm = agora;
+  avisoSiteFinalEm = 0;
+  if (WiFi.status() != WL_CONNECTED || aguardaRelogioHttps()) {
+    avisoSiteMostrado = ENVIO_FALHA;
+    avisoSiteFinalEm = agora;
+    exibirTela(titulo, "Sem Wi-Fi");
+    return;
+  }
+  LeituraSite leitura{};
+  strncpy(leitura.uid, uid.c_str(), sizeof(leitura.uid) - 1);
+  estadoEnvioSite = ENVIO_ANDAMENTO;
+  if (xQueueSend(filaSite, &leitura, 0) != pdTRUE) {
+    avisoSiteMostrado = ENVIO_FALHA;
+    avisoSiteFinalEm = agora;
+    exibirTela(titulo, "Aguarde envio");
+    return;
+  }
+  avisoSiteMostrado = ENVIO_ANDAMENTO;
+  exibirTela(titulo, "Enviando...");
+}
+
+// Mostra o resultado do envio sem sair do menu e redesenha o menu depois.
+void atualizarAvisoSite(unsigned long agora) {
+  if (avisoSiteFinalEm == 0) {
+    const uint8_t estadoAtual = estadoEnvioSite;
+    if (estadoAtual == ENVIO_OK || estadoAtual == ENVIO_FALHA) {
+      avisoSiteMostrado = estadoAtual;
+      avisoSiteFinalEm = agora;
+      escreverLinha(1, estadoAtual == ENVIO_OK ? "Enviado ao site" : "Falha no envio");
+    } else if (agora - avisoSiteEm >= LIMITE_AVISO_SITE_MS) {
+      avisoSiteFinalEm = agora;
+      escreverLinha(1, "Falha no envio");
+    }
+    return;
+  }
+  if (agora - avisoSiteFinalEm >= MOSTRAR_AVISO_SITE_MS) {
+    avisoSiteAtivo = false;
+    telaNova = true;
+  }
+}
+
 void tarefaHeartbeat(void*) {
   const String url = montarUrlRfid("/api/rfid/heartbeat");
   JsonDocument dados;
@@ -834,6 +939,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println("[ValiBread] Leitor iniciado.");
   travaHttp = xSemaphoreCreateMutex();
+  filaSite = xQueueCreate(TAMANHO_FILA_SITE, sizeof(LeituraSite));
   Wire.begin(PINO_SDA, PINO_SCL);
   lcd.init();
   lcd.backlight();
@@ -876,6 +982,11 @@ void setup() {
       if (xTaskCreate(tarefaHeartbeat, "rfid-heartbeat", 12288, nullptr, 1, nullptr) != pdPASS) {
         Serial.println("[Heartbeat] Nao foi possivel iniciar a tarefa.");
       }
+      // Mesma pilha do heartbeat: o envio também negocia TLS.
+      if (!filaSite || xTaskCreate(tarefaLeituraSite, "rfid-site", 12288, nullptr, 1, nullptr) != pdPASS) {
+        Serial.println("[Site] Nao foi possivel iniciar o envio de etiquetas do menu.");
+        filaSite = nullptr;
+      }
     } else {
       Serial.println("[Heartbeat] Confira API_URL e RFID_API_KEY.");
     }
@@ -891,8 +1002,22 @@ void loop() {
 
   switch (estado) {
     case MENU_MODOS: {
+      if (avisoSiteAtivo) {
+        // Um botão fecha o aviso na hora, sem trocar de modo.
+        if (evento != SEM_EVENTO) {
+          avisoSiteAtivo = false;
+          telaNova = true;
+          evento = SEM_EVENTO;
+        } else {
+          atualizarAvisoSite(agora);
+          break;
+        }
+      }
       const int modo = selecionarDeLista("Modo", MODOS, sizeof(MODOS) / sizeof(MODOS[0]));
-      if (modo == PENDENTE) break;
+      if (modo == PENDENTE) {
+        varrerEtiquetaNoMenu(agora);
+        break;
+      }
       modoAtual = static_cast<Modo>(modo);
       Serial.printf("[Modo] %s\n", MODOS[modoAtual]);
       mudarEstado(modoAtual == CADASTRO ? CAD_PRODUTO : AGUARDA_LEITURA);

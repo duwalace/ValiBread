@@ -10,7 +10,7 @@ import {
   obterCodigoErroRfid,
   obterStatusErroRfid,
 } from '../services/dispositivoService.js';
-import { idRfidValido } from '../services/acessoRfid.js';
+import { idRfidValido, notificarLeituraRfid } from '../services/acessoRfid.js';
 
 const dispositivoService = criarDispositivoService(supabase);
 
@@ -90,6 +90,11 @@ export const consultar = async (req, res) => {
 
     const etiqueta = await dispositivoService.consultar(epc);
     const pacote = etiqueta?.pacote;
+    // A etiqueta lida em qualquer modo também aparece na Leitura Avulsa de quem está com o leitor.
+    await notificarLeituraRfid(req.leitorRfid.id, {
+      epc, id_leitura: 0, data_hora: new Date().toISOString(), rssi: null,
+      ja_cadastrado: !!pacote, pacote: pacote ? { id_pacote: pacote.id_pacote, status: pacote.status } : null, origem: operacao,
+    });
     if (!pacote) {
       // A etiqueta pode estar na fila do painel: o cadastro a reconhece, então a consulta também.
       if (await dispositivoService.buscarEnvioPendente(epc)) {

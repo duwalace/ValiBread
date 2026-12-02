@@ -36,13 +36,39 @@ export interface RfidScan {
     status: string;
     lote?: { codigo_lote: string; produto?: { nome: string } };
   } | null;
+  /** Onde a etiqueta foi lida: menu do leitor, um dos modos ou consulta manual. */
+  origem?: 'menu' | 'leitura' | 'saida' | 'exclusao' | 'cadastro';
 }
 
-export const consultarEpcAvulso = async (epc: string) => {
-  const { data } = await api.get<Pick<RfidScan, 'epc' | 'ja_cadastrado' | 'pacote'>>(
-    '/api/rfid/scan/consulta', { params: { epc } },
-  );
+/** Situação completa da etiqueta para a Leitura Avulsa. */
+export interface SituacaoEtiqueta {
+  epc: string;
+  ja_cadastrado: boolean;
+  etiqueta: { id_rfid: number; status: 'ATIVO' | 'INATIVO' | 'EXTRAVIADO' } | null;
+  pacote: {
+    id_pacote: number;
+    status: PacoteStatus;
+    quantidade?: number | null;
+    setor?: string | null;
+    excluido_em?: string | null;
+    local_armazenamento?: { codigo: string; localizacao: string } | null;
+    lote?: { codigo_lote?: string; data_validade?: string | null; produto?: { nome?: string } | null } | null;
+  } | null;
+  envio_pendente: {
+    id: string; id_leitor: number | null; quantidade: number; recebido_em: string; produto: string | null;
+  } | null;
+}
+
+export const consultarEpcAvulso = async (epc: string): Promise<SituacaoEtiqueta> => {
+  const { data } = await api.get<SituacaoEtiqueta>('/api/rfid/scan/consulta', { params: { epc } });
   return data;
+};
+
+/** Saída pela Leitura Avulsa (Administrador, Gerente e Operador). */
+export const registrarSaidaPeloSite = async (
+  dados: { epc: string; id_pacote: number; id_leitura?: number },
+): Promise<void> => {
+  await api.post('/api/rfid/saida', dados);
 };
 
 export interface DashboardData {

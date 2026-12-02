@@ -1,5 +1,5 @@
 import express from 'express';
-import { listarHistoricoLeituras, scanRfid, consultarEpcAvulso, cadastrarEtiqueta, registrarHeartbeatLeitor, consultarStatusLeitor, consultarLeitoresDisponiveis } from '../controllers/rfidController.js';
+import { registrarSaidaPeloSite, listarHistoricoLeituras, scanRfid, consultarEpcAvulso, cadastrarEtiqueta, registrarHeartbeatLeitor, consultarStatusLeitor, consultarLeitoresDisponiveis } from '../controllers/rfidController.js';
 import { PERFIS_RFID } from '../services/acessoRfid.js';
 import { listar as listarEtiquetas, associar, atualizarStatus, excluirEtiqueta } from '../controllers/etiquetaController.js';
 import {
@@ -59,6 +59,10 @@ rfidRoutes.get('/leitores/gestao', autenticar, gerenciarRfid, listarLeitoresGest
 // Captura avulsa do ESP32: registra a leitura e emite via WebSocket.
 rfidRoutes.post('/scan', limitarDispositivoRfid, validarApiKeyRfid, registrarAuditoria({ modulo: 'RFID', acao: 'Captura de EPC pelo dispositivo', entidade: 'leitor', idRegistro: (req) => req.leitorRfid.id, origemSistema: true }), scanRfid);
 rfidRoutes.get('/scan/consulta', autenticar, cadastrarRfid, consultarEpcAvulso);
+// Saída pela Leitura Avulsa: os três perfis, como pelo leitor de mão.
+rfidRoutes.post('/saida', autenticar, cadastrarRfid,
+  registrarAuditoria({ modulo: 'Estoque', acao: 'Saída pela Leitura Avulsa', entidade: 'pacote', idRegistro: (req) => req.body?.id_pacote }),
+  registrarSaidaPeloSite);
 
 // ── Cadastro atômico de etiqueta (frontend — com JWT) ────────────
 // Operadores podem cadastrar etiquetas durante o recebimento.

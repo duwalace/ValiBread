@@ -6,7 +6,7 @@ import { Server } from 'socket.io';
 import routes from './routes/index.js';
 import { criarPoliticaOrigem } from './config/origensWeb.js';
 import { carregarSessao } from './middlewares/authMiddleware.js';
-import { PERFIS_RFID, salaPainelRfid } from './services/acessoRfid.js';
+import { acompanharLeitor, PERFIS_RFID, salaPainelRfid, salaUsuarioRfid } from './services/acessoRfid.js';
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 3000);
@@ -52,6 +52,8 @@ io.use(async (socket, next) => {
     const usuario = await carregarSessao(socket.handshake.auth?.token);
     if (usuario && PERFIS_RFID.includes(usuario.nome_perfil)) {
       socket.data.expiraEm = usuario.exp;
+      socket.data.idUsuario = usuario.id_usuario;
+      socket.data.perfil = usuario.nome_perfil;
       return next();
     }
   } catch {
@@ -61,7 +63,14 @@ io.use(async (socket, next) => {
 });
 
 io.on('connection', (socket) => {
-  socket.join(salaPainelRfid);
+  socket.join([salaPainelRfid, salaUsuarioRfid(socket.data.idUsuario)]);
+
+  // Gestão escolhe qual leitor acompanhar na Leitura Avulsa (null = só o leitor associado à própria conta).
+  socket.on('rfid:acompanhar', (idLeitor, responder) => {
+    const resultado = acompanharLeitor(socket, idLeitor ?? null);
+    if (typeof responder === 'function') responder(resultado);
+  });
+
   const expirar = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.expiraEm * 1000 - Date.now()));
   expirar.unref();
   socket.once('disconnect', () => clearTimeout(expirar));

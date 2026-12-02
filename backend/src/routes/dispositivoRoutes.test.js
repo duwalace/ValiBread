@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const supabase = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('../config/supabase.js', () => ({ default: supabase }));
 vi.mock('../middlewares/auditMiddleware.js', () => ({ registrarAuditoria: () => (_req, _res, next) => next() }));
+const { para, emitir } = vi.hoisted(() => ({ para: vi.fn(), emitir: vi.fn() }));
+vi.mock('../server.js', () => ({ io: { to: para } }));
 
 import dispositivoRoutes from './dispositivoRoutes.js';
 import { listarAlertas } from '../models/estoqueModel.js';
@@ -49,6 +51,7 @@ const pacoteEmEstoque = { data: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  para.mockReturnValue({ emit: emitir });
   permiteExclusao = true;
   uso.maybeSingle.mockResolvedValue({ data: null });
   pendente.maybeSingle.mockResolvedValue({ data: null });
@@ -107,6 +110,16 @@ describe('Leitor RFID com LCD', () => {
     expect(resposta.body).toMatchObject({
       data_entrada: null, data_validade: null, setor: 'Expedição', lote: 'P01',
     });
+  });
+
+  it('a etiqueta lida em qualquer modo aparece na Leitura Avulsa de quem está com o leitor', async () => {
+    consulta.maybeSingle.mockResolvedValue(pacoteEmEstoque);
+    uso.maybeSingle.mockResolvedValue(associacao('Operador'));
+    expect((await requisitar('/consultar').send({ epc: selecao.epc, operacao: 'saida' })).status).toBe(200);
+    expect(para).toHaveBeenCalledWith(['rfid:leitor:3', 'rfid:usuario:5']);
+    expect(emitir).toHaveBeenCalledWith('rfid:scan', expect.objectContaining({
+      epc: '04A1F00B', id_leitor: 3, ja_cadastrado: true, origem: 'saida',
+    }));
   });
 
   it('diz que a etiqueta está na fila do painel em vez de "sem vínculo"', async () => {

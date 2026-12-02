@@ -9,6 +9,7 @@ vi.mock('../models/rfidModel.js', () => ({
   associarEtiqueta: vi.fn(),
   registrarSinalLeitor: vi.fn(),
   buscarIdUsoAtivo: vi.fn(),
+  buscarSituacaoEtiqueta: vi.fn(),
 }));
 
 vi.mock('../models/estoqueModel.js', () => ({
@@ -16,7 +17,7 @@ vi.mock('../models/estoqueModel.js', () => ({
 }));
 
 vi.mock('../config/supabase.js', () => ({
-  default: { rpc: vi.fn() },
+  default: { rpc: vi.fn(), from: vi.fn() },
 }));
 
 const { emitir } = vi.hoisted(() => ({ emitir: vi.fn() }));
@@ -27,17 +28,19 @@ vi.mock('../server.js', () => ({
 import {
   buscarLeitorPorId,
   buscarIdUsoAtivo,
+  buscarSituacaoEtiqueta,
   inserirLeituraRaw,
   buscarEtiquetaPorEpc,
   registrarSinalLeitor,
 } from '../models/rfidModel.js';
 import { io } from '../server.js';
-import { cadastrarEtiqueta, consultarEpcAvulso, scanRfid } from './rfidController.js';
+import { cadastrarEtiqueta, consultarEpcAvulso, registrarSaidaPeloSite, scanRfid } from './rfidController.js';
 import supabase from '../config/supabase.js';
 
 const criarResposta = () => ({
   status: vi.fn().mockReturnThis(),
   json: vi.fn().mockReturnThis(),
+  locals: {},
 });
 
 describe('cadastro RFID pelo operador', () => {
@@ -105,6 +108,11 @@ describe('scanRfid — recebimento de leitura do ESP32', () => {
     inserirLeituraRaw.mockResolvedValue(leituraRaw);
     buscarEtiquetaPorEpc.mockResolvedValue(null);
     buscarIdUsoAtivo.mockResolvedValue(14);
+    // Associação vigente do leitor 1: funcionário 5.
+    supabase.from.mockReturnValue({
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id_usuario: 5 } }),
+    });
 
     await scanRfid({
       body: { epc: 'a1 b2 c3 d4', rssi: null }, leitorRfid,
@@ -118,13 +126,15 @@ describe('scanRfid — recebimento de leitura do ESP32', () => {
       rssi: null,
       ja_cadastrado: false,
       pacote: null,
+      origem: 'menu',
     };
 
     // A leitura bruta aponta a associação vigente do leitor, sem movimentar o estoque.
     expect(inserirLeituraRaw).toHaveBeenCalledWith('A1B2C3D4', 1, null, 14);
     expect(buscarEtiquetaPorEpc).toHaveBeenCalledWith('A1B2C3D4');
     expect(registrarSinalLeitor).toHaveBeenCalledWith(1);
-    expect(io.to).toHaveBeenCalledExactlyOnceWith('rfid:painel');
+    // Só quem está com o leitor (e a gestão que acompanha o leitor) recebe a etiqueta.
+    expect(io.to).toHaveBeenCalledExactlyOnceWith(['rfid:leitor:1', 'rfid:usuario:5']);
     expect(emitir).toHaveBeenCalledWith('rfid:scan', payloadEsperado);
     expect(io.emit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
@@ -141,18 +151,73 @@ describe('consulta manual da etiqueta avulsa', () => {
 
   it('identifica um código já cadastrado sem gravar leitura ou emitir um evento', async () => {
     const res = criarResposta();
-    const pacote = { id_pacote: 5 };
-    buscarEtiquetaPorEpc.mockResolvedValueOnce({ pacote });
+    const pacote = { id_pacote: 5, status: 'EM_ESTOQUE' };
+    buscarSituacaoEtiqueta.mockResolvedValueOnce({ etiqueta: { id_rfid: 3, status: 'ATIVO', pacote }, envio: null });
     await consultarEpcAvulso({ query: { epc: '04 a1 f0 0b' } }, res);
-    expect(res.json).toHaveBeenCalledWith({ epc: '04A1F00B', ja_cadastrado: true, pacote });
+    expect(res.json).toHaveBeenCalledWith({
+      epc: '04A1F00B', ja_cadastrado: true, etiqueta: { id_rfid: 3, status: 'ATIVO' }, pacote, envio_pendente: null,
+    });
     expect(inserirLeituraRaw).not.toHaveBeenCalled();
     expect(io.emit).not.toHaveBeenCalled();
+  });
+
+  it('mostra o envio do leitor aguardando confirmação no painel', async () => {
+    const res = criarResposta();
+    buscarSituacaoEtiqueta.mockResolvedValueOnce({
+      etiqueta: null,
+      envio: { id: 'e1', id_leitor: 6, quantidade: 2, recebido_em: '2026-12-02T18:00:00Z', produto: { nome: 'Pão' } },
+    });
+    await consultarEpcAvulso({ query: { epc: 'B3591A14' } }, res);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      ja_cadastrado: false, pacote: null,
+      envio_pendente: { id: 'e1', id_leitor: 6, quantidade: 2, recebido_em: '2026-12-02T18:00:00Z', produto: 'Pão' },
+    }));
   });
 
   it('rejeita códigos fora do formato do leitor', async () => {
     const res = criarResposta();
     await consultarEpcAvulso({ query: { epc: 'sem UID' } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(buscarEtiquetaPorEpc).not.toHaveBeenCalled();
+    expect(buscarSituacaoEtiqueta).not.toHaveBeenCalled();
   });
 });
+
+describe('saída pela Leitura Avulsa', () => {
+  beforeEach(() => vi.resetAllMocks());
+  const pedido = (corpo) => ({ body: corpo, usuario: { id_usuario: 8 } });
+  const emEstoque = (status = 'EM_ESTOQUE', etiqueta = 'ATIVO', idPacote = 10) => ({
+    etiqueta: { id_rfid: 3, status: etiqueta, pacote: { id_pacote: idPacote, status, lote: { produto: { nome: 'Pão' } } } }, envio: null,
+  });
+
+  it('registra a saída em nome de quem está logado, na função transacional do banco', async () => {
+    buscarSituacaoEtiqueta.mockResolvedValueOnce(emEstoque());
+    supabase.rpc.mockResolvedValueOnce({ data: { tipo_movimentacao: 'Saída' }, error: null });
+    const res = criarResposta();
+    await registrarSaidaPeloSite(pedido({ epc: 'b3591a14', id_pacote: 10, id_leitura: 0 }), res);
+    expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith('pacote_atualizar_status', {
+      p_id_pacote: 10, p_novo_status: 'EXPEDIDO', p_id_usuario: 8,
+    });
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ sucesso: true, situacao: 'EXPEDIDO' }));
+  });
+
+  it.each([
+    ['etiqueta de outro pacote', emEstoque('EM_ESTOQUE', 'ATIVO', 99)],
+    ['etiqueta inativa', emEstoque('EM_ESTOQUE', 'INATIVO')],
+    ['pacote já expedido', emEstoque('EXPEDIDO')],
+    ['pacote excluído', emEstoque('EXCLUIDO', 'INATIVO')],
+  ])('recusa sem gravar: %s', async (_caso, situacao) => {
+    buscarSituacaoEtiqueta.mockResolvedValueOnce(situacao);
+    const res = criarResposta();
+    await registrarSaidaPeloSite(pedido({ epc: 'B3591A14', id_pacote: 10 }), res);
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  it('recusa pedido sem etiqueta ou pacote válidos', async () => {
+    const res = criarResposta();
+    await registrarSaidaPeloSite(pedido({ epc: 'x', id_pacote: 0 }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(buscarSituacaoEtiqueta).not.toHaveBeenCalled();
+  });
+});
+

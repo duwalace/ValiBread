@@ -11,6 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { CadastroLeitorPanel, chaveFilaLeitor } from "./CadastroLeitorPanel";
 import { DataCadastroRfid } from "./DataCadastroRfid";
 import { UsoLeitorPanel } from "./UsoLeitorPanel";
+import { SituacaoEtiquetaPanel } from "./SituacaoEtiquetaPanel";
 import {
   Select,
   SelectContent,
@@ -67,6 +68,14 @@ const getBadgeValidade = (dias: number | null) => {
   return { label: `${dias}d restantes`, cls: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30" };
 };
 
+const origemLeitura: Record<NonNullable<RfidScan["origem"]>, string> = {
+  menu: "Lida no menu do leitor",
+  leitura: "Lida no modo Leitura",
+  saida: "Lida no modo Saída",
+  exclusao: "Lida no modo Exclusão",
+  cadastro: "Enviada pelo modo Cadastro",
+};
+
 // ── Componente principal ─────────────────────────────────────────
 
 export function CadastroEtiquetaPage() {
@@ -89,6 +98,10 @@ export function CadastroEtiquetaPage() {
     refetchInterval: 5000,
     retry: 1,
   });
+  // Gestão escolhe qual leitor acompanhar; null = só o leitor associado à própria conta.
+  const gestao = role === "Admin" || role === "Gerente";
+  const [leitorAcompanhado, setLeitorAcompanhado] = useState("meu");
+  const acompanhadoRef = useRef<number | null>(null);
   const statusLeitor = leitoresDisponiveis.find((leitor) => leitor.id_leitor === ultimoLeitor)
     ?? leitoresDisponiveis.find((leitor) => leitor.online)
     ?? leitoresDisponiveis[0];
@@ -113,6 +126,22 @@ export function CadastroEtiquetaPage() {
   const [localId, setLocalId] = useState("");
   const [quantidade, setQuantidade] = useState("");
   const [validade, setValidade] = useState("");
+  // Uma nova etiqueta só substitui a atual se o formulário de cadastro não estiver em uso.
+  const formularioEmUsoRef = useRef(false);
+  useEffect(() => {
+    formularioEmUsoRef.current = !!(produtoId || localId || quantidade || validade);
+  }, [produtoId, localId, quantidade, validade]);
+
+  // Situação real da etiqueta (cadastro, pacote e envio pendente) consultada no servidor.
+  const epcConsulta = leituraAtual && !simulacaoAtiva ? leituraAtual.epc : null;
+  const situacaoQuery = useQuery({
+    queryKey: ["rfid-situacao", epcConsulta],
+    queryFn: () => consultarEpcAvulso(epcConsulta as string),
+    enabled: !!epcConsulta,
+    retry: 1,
+  });
+  const situacao = epcConsulta ? situacaoQuery.data : undefined;
+  const novaTag = simulacaoAtiva || (!!situacao && !situacao.ja_cadastrado && !situacao.envio_pendente);
 
   const {
     data: historico = [],
@@ -174,6 +203,8 @@ export function CadastroEtiquetaPage() {
 
     socket.on("connect", () => {
       setSocketStatus("connected");
+      // As salas se perdem quando a conexão cai: volta a acompanhar o leitor escolhido.
+      if (acompanhadoRef.current !== null) socket.emit("rfid:acompanhar", acompanhadoRef.current);
     });
 
     socket.on("disconnect", () => {
@@ -216,18 +247,23 @@ export function CadastroEtiquetaPage() {
       const leituraValidada: RfidScan = { ...payload, epc, id_leitor: idLeitor };
       setUltimoLeitor(idLeitor);
 
-      // Ignora repetições da mesma etiqueta e protege uma leitura ainda não confirmada.
-      const leituraPendente = leituraAtualRef.current;
-      if (leituraPendente) {
-        if (leituraPendente.epc !== leituraValidada.epc) {
-          toast.warning(`A etiqueta ${leituraPendente.epc} ainda está aguardando confirmação. Finalize ou limpe essa leitura antes de receber outra.`);
-        }
-        return;
-      }
       if (cadastroEmAndamentoRef.current) {
         toast.warning("Aguarde a conclusão do cadastro antes de realizar outra leitura.");
         return;
       }
+      const leituraPendente = leituraAtualRef.current;
+      // A mesma etiqueta lida de novo (ex.: saída feita no próprio leitor): só atualiza a situação.
+      if (leituraPendente?.epc === leituraValidada.epc) {
+        atualizarLeituraAtual(leituraValidada);
+        void queryClient.invalidateQueries({ queryKey: ["rfid-situacao", epc] });
+        return;
+      }
+      // Protege um cadastro que o usuário já começou a preencher.
+      if (leituraPendente && formularioEmUsoRef.current) {
+        toast.warning(`Termine ou limpe o cadastro da etiqueta ${leituraPendente.epc} antes de receber outra.`);
+        return;
+      }
+      resetarFormulario();
       setSimulacaoAtiva(false);
       atualizarLeituraAtual(leituraValidada);
       // Efeito de pulso na UI
@@ -239,7 +275,17 @@ export function CadastroEtiquetaPage() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [atualizarLeituraAtual, queryClient, user?.id]);
+  }, [atualizarLeituraAtual, queryClient, resetarFormulario, user?.id]);
+
+  const acompanharLeitor = useCallback((valor: string) => {
+    const id = valor === "meu" ? null : Number(valor);
+    setLeitorAcompanhado(valor);
+    acompanhadoRef.current = id;
+    if (id !== null) setUltimoLeitor(id);
+    socketRef.current?.emit("rfid:acompanhar", id, (resposta?: { ok: boolean; erro?: string }) => {
+      if (resposta && !resposta.ok) toast.error(resposta.erro ?? "Não foi possível acompanhar este leitor.");
+    });
+  }, []);
 
   const handleReconectar = useCallback(() => {
     const socket = socketRef.current;
@@ -256,8 +302,12 @@ export function CadastroEtiquetaPage() {
       resetarFormulario();
       setEpcManual("");
       setSimulacaoAtiva(false);
+      queryClient.setQueryData(["rfid-situacao", etiqueta.epc], etiqueta);
       atualizarLeituraAtual({
-        ...etiqueta, id_leitura: 0, id_leitor: null, rssi: null, data_hora: new Date().toISOString(),
+        epc: etiqueta.epc,
+        ja_cadastrado: etiqueta.ja_cadastrado,
+        pacote: etiqueta.pacote ? { id_pacote: etiqueta.pacote.id_pacote, status: etiqueta.pacote.status } : null,
+        id_leitura: 0, id_leitor: null, rssi: null, data_hora: new Date().toISOString(),
       });
     },
     onError: (erro: unknown) => {
@@ -281,6 +331,7 @@ export function CadastroEtiquetaPage() {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["movimentacoes"] });
       queryClient.invalidateQueries({ queryKey: ["locais", "historico"] });
+      queryClient.invalidateQueries({ queryKey: ["rfid-situacao"] });
 
       toast.success(`✅ Tag ${resultado.etiqueta.epc} cadastrada! Pacote #${resultado.pacote.id_pacote} criado.`);
     },
@@ -319,7 +370,7 @@ export function CadastroEtiquetaPage() {
     && quantidadeNumerica >= 1 && quantidadeNumerica <= 2147483647;
   const validadeValida = /^\d{4}-\d{2}-\d{2}$/.test(validade) && !validade.startsWith("0000-");
   const podeConfirmar =
-    !!leituraAtual && !simulacaoAtiva && !leituraAtual.ja_cadastrado && !mutation.isPending
+    !!leituraAtual && !simulacaoAtiva && novaTag && !mutation.isPending
     && produtos.some((produto) => String(produto.id_produto) === produtoId)
     && locais.some((local) => String(local.id_local) === localId)
     && quantidadeValida && validadeValida;
@@ -411,7 +462,27 @@ export function CadastroEtiquetaPage() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {gestao ? (
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="acompanhar-leitor" className="text-xs text-muted-foreground">Acompanhar</Label>
+                  <Select value={leitorAcompanhado} onValueChange={acompanharLeitor}>
+                    <SelectTrigger id="acompanhar-leitor" aria-label="Acompanhar leitor" className="h-8 w-[200px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="meu">Leitor associado a mim</SelectItem>
+                      {leitoresDisponiveis.map((leitor) => (
+                        <SelectItem key={leitor.id_leitor} value={String(leitor.id_leitor)}>
+                          #{leitor.id_leitor} · {leitor.codigo_equipamento}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <span className="text-xs text-muted-foreground">Mostrando as leituras do leitor associado a você.</span>
+              )}
               {socketStatus === "disconnected" && (
                 <Button type="button" variant="outline" size="sm" onClick={handleReconectar}>
                   <RefreshCw className="w-4 h-4 mr-2" />
@@ -435,8 +506,8 @@ export function CadastroEtiquetaPage() {
             className={`
               relative rounded-xl border bg-card p-5 transition-all duration-300 sm:p-6
               ${scanPulse ? "border-primary ring-2 ring-primary/30 shadow-lg shadow-primary/10" : "border-border"}
-              ${leituraAtual && !leituraAtual.ja_cadastrado ? "border-primary/50" : ""}
-              ${leituraAtual?.ja_cadastrado ? "border-amber-500/50" : ""}
+              ${leituraAtual && novaTag ? "border-primary/50" : ""}
+              ${situacao?.ja_cadastrado || situacao?.envio_pendente ? "border-amber-500/50" : ""}
             `}
           >
             {/* Indicador animado de "aguardando" */}
@@ -451,7 +522,7 @@ export function CadastroEtiquetaPage() {
                 <div className="space-y-1 text-center">
                   <p className="text-sm font-medium text-foreground">Aguardando etiqueta</p>
                   <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                    No ESP32 atualizado, selecione Leitura e aproxime a etiqueta. O código aparece aqui após a captura.
+                    Com o leitor no menu de modos, aproxime a etiqueta. Etiquetas lidas em qualquer modo do leitor também aparecem aqui.
                   </p>
                 </div>
                 <form className="w-full max-w-sm space-y-2" onSubmit={(event) => {
@@ -483,33 +554,42 @@ export function CadastroEtiquetaPage() {
                       {leituraAtual.epc}
                     </p>
                   </div>
-                  {leituraAtual.ja_cadastrado ? (
+                  {situacao?.envio_pendente ? (
+                    <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30 shrink-0">
+                      <Clock className="w-3 h-3 mr-1" />
+                      Na fila do leitor
+                    </Badge>
+                  ) : situacao?.ja_cadastrado ? (
                     <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30 shrink-0">
                       <AlertTriangle className="w-3 h-3 mr-1" />
                       Já cadastrada
                     </Badge>
-                  ) : (
+                  ) : novaTag ? (
                     <Badge className="bg-primary/15 text-primary border-primary/30 shrink-0">
                       <CheckCircle2 className="w-3 h-3 mr-1" />
                       Nova tag
                     </Badge>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
                   <span><Clock className="w-3 h-3 inline mr-1" />{new Date(leituraAtual.data_hora).toLocaleString("pt-BR")}</span>
                   {leituraAtual.rssi !== null && <span>RSSI: {leituraAtual.rssi} dBm</span>}
                   <span>{leituraAtual.id_leitor === null ? "Código informado manualmente" : `Leitor #${leituraAtual.id_leitor}`}</span>
+                  {leituraAtual.origem && <span>{origemLeitura[leituraAtual.origem]}</span>}
                 </div>
 
-                {/* Aviso se já cadastrada */}
-                {leituraAtual.ja_cadastrado && leituraAtual.pacote && (
-                  <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-sm text-amber-600 dark:text-amber-400">
-                    Esta tag já está vinculada ao <strong>Pacote #{leituraAtual.pacote.id_pacote}</strong>
-                    {leituraAtual.pacote.lote?.produto?.nome && (
-                      <> — {leituraAtual.pacote.lote.produto.nome} / {leituraAtual.pacote.lote.codigo_lote}</>
-                    )}
-                  </div>
+                {/* Situação da etiqueta e operações permitidas (saída, exclusão, restauração) */}
+                {!simulacaoAtiva && !novaTag && (
+                  <SituacaoEtiquetaPanel
+                    situacao={situacao}
+                    carregando={situacaoQuery.isPending}
+                    erro={situacaoQuery.isError}
+                    recarregar={() => void situacaoQuery.refetch()}
+                    idLeitura={leituraAtual.id_leitura}
+                    role={role}
+                    onIrParaFila={() => setModo("leitor")}
+                  />
                 )}
 
                 {/* Botão limpar */}
@@ -528,7 +608,7 @@ export function CadastroEtiquetaPage() {
           </div>
 
           {/* Formulário de associação — visível apenas com tag nova */}
-          {leituraAtual && !leituraAtual.ja_cadastrado && (
+          {leituraAtual && novaTag && (
             <div className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6">
               <div className="space-y-1">
                 <h3 className="flex items-center gap-2 text-sm font-semibold">

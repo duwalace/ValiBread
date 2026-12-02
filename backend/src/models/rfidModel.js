@@ -93,6 +93,24 @@ export const buscarEtiquetaPorEpc = async (epc) => {
   return data;
 };
 
+/**
+ * Situação completa de uma etiqueta para a Leitura Avulsa: pacote (com situação, quantidade
+ * e local) ou envio do leitor aguardando confirmação no painel.
+ */
+export const buscarSituacaoEtiqueta = async (epc) => {
+  const [etiqueta, envio] = await Promise.all([
+    supabase.from('rfid_etiqueta')
+      .select('id_rfid, epc, status, pacote ( id_pacote, status, quantidade, setor, excluido_em, local_armazenamento ( codigo, localizacao ), lote ( codigo_lote, data_validade, produto ( nome ) ) )')
+      .eq('epc', epc).maybeSingle(),
+    supabase.from('cadastro_rfid_pendente')
+      .select('id, id_leitor, quantidade, recebido_em, produto ( nome )')
+      .eq('epc', epc).maybeSingle(),
+  ]);
+  if (etiqueta.error) throw new Error(`Erro ao consultar a etiqueta: ${etiqueta.error.message}`);
+  if (envio.error) throw new Error(`Erro ao consultar a fila do leitor: ${envio.error.message}`);
+  return { etiqueta: etiqueta.data, envio: envio.data };
+};
+
 export const buscarEtiquetaPorPacote = async (id_pacote) => {
   const { data, error } = await supabase
     .from('rfid_etiqueta')
