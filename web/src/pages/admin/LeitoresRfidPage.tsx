@@ -194,10 +194,14 @@ export function LeitoresRfidPage() {
                       {administrador ? (
                         <select aria-label={`Status de ${leitor.codigo_equipamento}`} className={`${campo} h-9 w-auto`} value={leitor.status}
                           disabled={operacao.isPending}
-                          onChange={(evento) => executar(
-                            () => definirStatusLeitorRfid({ id: leitor.id_leitor, status: evento.target.value as StatusAdministrativoLeitor }),
-                            "Status do leitor atualizado.", "Não foi possível alterar o status.",
-                          )}>
+                          onChange={(evento) => {
+                            // Lê o valor no clique: o React devolve o campo controlado ao valor anterior logo depois.
+                            const status = evento.target.value as StatusAdministrativoLeitor;
+                            executar(
+                              () => definirStatusLeitorRfid({ id: leitor.id_leitor, status }),
+                              "Status do leitor atualizado.", "Não foi possível alterar o status.",
+                            );
+                          }}>
                           {Object.entries(rotuloStatus).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
                         </select>
                       ) : (
@@ -220,11 +224,15 @@ export function LeitoresRfidPage() {
                         <label className="flex items-center gap-2 text-sm">
                           <input type="checkbox" className="h-4 w-4 accent-primary" checked={leitor.permite_exclusao}
                             disabled={operacao.isPending || !leitor.credencial_configurada}
-                            onChange={(evento) => executar(
-                              () => definirExclusaoLeitorRfid({ id: leitor.id_leitor, permite: evento.target.checked }),
-                              evento.target.checked ? "Exclusões liberadas neste leitor." : "Exclusões bloqueadas neste leitor.",
-                              "Não foi possível alterar a autorização.",
-                            )} />
+                            onChange={(evento) => {
+                              // Lê o valor no clique: o React devolve a caixa controlada ao estado anterior logo depois.
+                              const permite = evento.target.checked;
+                              executar(
+                                () => definirExclusaoLeitorRfid({ id: leitor.id_leitor, permite }),
+                                permite ? "Exclusões liberadas neste leitor." : "Exclusões bloqueadas neste leitor.",
+                                "Não foi possível alterar a autorização.",
+                              );
+                            }} />
                           {leitor.permite_exclusao ? "Permitida" : "Bloqueada"}
                         </label>
                       ) : (leitor.permite_exclusao ? "Permitida" : "Bloqueada")}

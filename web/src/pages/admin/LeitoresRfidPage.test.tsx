@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  associarLeitorRfid, emitirCredencialLeitorRfid, excluirLeitorRfid, fetchFuncionariosAssociaveis, fetchLeitoresGestao, type LeitorGestao,
+  associarLeitorRfid, definirExclusaoLeitorRfid, definirStatusLeitorRfid, emitirCredencialLeitorRfid, excluirLeitorRfid, fetchFuncionariosAssociaveis, fetchLeitoresGestao, type LeitorGestao,
 } from "@/lib/adminService";
 import { useAuth } from "@/contexts/AuthContext";
 import { LeitoresRfidPage } from "./LeitoresRfidPage";
@@ -106,3 +106,19 @@ it("o Gerente não vê o botão de excluir leitor", async () => {
   await screen.findByRole("row", { name: "Leitor ESP32-02" });
   expect(screen.queryByRole("button", { name: /^Excluir / })).toBeNull();
 });
+
+it("o Administrador libera e bloqueia a exclusão e muda o status, enviando o valor escolhido", async () => {
+  autenticar("Admin");
+  vi.mocked(definirExclusaoLeitorRfid).mockResolvedValue(undefined);
+  vi.mocked(definirStatusLeitorRfid).mockResolvedValue(undefined);
+  renderizar();
+  const livreLinha = within(await screen.findByRole("row", { name: "Leitor ESP32-02" }));
+  fireEvent.click(livreLinha.getByRole("checkbox"));  // Bloqueada -> Permitida
+  await waitFor(() => expect(definirExclusaoLeitorRfid).toHaveBeenCalledWith({ id: 2, permite: true }));
+  const emUsoLinha = within(screen.getByRole("row", { name: "Leitor ESP32-01" }));
+  fireEvent.click(emUsoLinha.getByRole("checkbox"));  // Permitida -> Bloqueada
+  await waitFor(() => expect(definirExclusaoLeitorRfid).toHaveBeenLastCalledWith({ id: 1, permite: false }));
+  fireEvent.change(livreLinha.getByLabelText("Status de ESP32-02"), { target: { value: "INATIVO" } });
+  await waitFor(() => expect(definirStatusLeitorRfid).toHaveBeenCalledWith({ id: 2, status: "INATIVO" }));
+});
+
