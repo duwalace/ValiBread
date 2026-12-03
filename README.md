@@ -30,7 +30,7 @@ O sistema rastreia produtos de panificação desde a saída da linha de produç�
 | Frontend Web | React 18, TypeScript, Vite, TailwindCSS, Shadcn UI |
 | Banco de Dados | Supabase (PostgreSQL) + Supabase Storage |
 | IoT / Hardware | Leitores RFID (ESP32 ou gateway compatível) |
-| Autenticação | JWT (usuários) + API Key estática (hardware) |
+| Autenticação | JWT (usuários) + chave individual por leitor, guardada como hash (hardware) |
 
 ---
 
@@ -132,83 +132,7 @@ Cada ESP32 é identificado pelo ID numérico do leitor. A API verifica a chave t
 
 ### Endpoint de Leitura (desativado)
 
-`POST /api/rfid/leitura` responde `410`. Ele movimentava o estoque pelo `tipo_operacao` do leitor, sem funcionário associado e sem transação, e nenhum firmware atual o usa. Entradas, saídas e exclusões pelo leitor passam por `/api/rfid/dispositivo/*`, com associação vigente. O conteúdo abaixo fica como referência histórica.
-
-```
-POST /api/rfid/leitura
-```
-
-**Cabeçalhos obrigatórios**
-```
-X-Reader-Id: <ID deste equipamento>
-X-Api-Key: <chave individual no cabeçalho local deste equipamento>
-```
-
-**Body JSON:**
-```json
-{
-  "epc": "E2000017220101181390E9FB",
-  "id_leitor": 1,
-  "rssi": -65
-}
-```
-
-**Resposta de sucesso (`200`):**
-```json
-{
-  "mensagem": "Leitura processada com sucesso.",
-  "leitura_raw": { "id_leitura": 42, "epc": "...", "data_hora": "..." },
-  "etiqueta": { "id_rfid": 5, "id_pacote": 12, "status": "ATIVO" },
-  "movimentacao": { "id_movimentacao": 88, "tipo_movimentacao": "Saída", "data_hora": "..." },
-  "alertas": [],
-  "avisos": []
-}
-```
-
-**Resposta quando EPC não está cadastrado (`200` com aviso):**
-```json
-{
-  "leitura_raw": { ... },
-  "etiqueta": null,
-  "movimentacao": null,
-  "alertas": [],
-  "avisos": ["EPC E200... não encontrado no cadastro de etiquetas."]
-}
-```
-
-### Fluxo automático na leitura
-
-1. A leitura bruta é gravada em `leitura_rfid_raw` (sempre).
-2. O sistema busca o EPC em `rfid_etiqueta`.
-3. Determina o **tipo de movimentação** pelo campo `tipo_operacao` do leitor (`Entrada`, `Saída` ou `Transferência`).
-4. Atualiza o `status` do pacote (`EM_ESTOQUE`, `EXPEDIDO`).
-5. Registra a movimentação em `movimentacao_estoque`.
-6. Dispara verificações de alerta de validade e estoque mínimo.
-
-### Configurar `tipo_operacao` de um leitor
-
-Ao cadastrar ou atualizar um leitor via API, defina `tipo_operacao`:
-
-```bash
-# Criar leitor de entrada (doca de recebimento)
-POST /api/rfid/leitor
-Authorization: Bearer <token_jwt>
-{
-  "codigo_equipamento": "RFID-RECV-01",
-  "localizacao": "Doca de Recebimento",
-  "tipo_operacao": "Entrada"
-}
-
-# Criar leitor de saída (doca de expedição)
-POST /api/rfid/leitor
-{
-  "codigo_equipamento": "RFID-EXPE-01",
-  "localizacao": "Doca de Expedição",
-  "tipo_operacao": "Saída"
-}
-```
-
-Valores aceitos para `tipo_operacao`: `"Entrada"` | `"Saída"` | `"Transferência"`
+`POST /api/rfid/leitura` responde `410`. Ele movimentava o estoque pelo tipo de operação do leitor, sem funcionário associado e sem transação, e nenhum firmware atual o usa. Entradas, saídas e exclusões pelo leitor passam por `/api/rfid/dispositivo/*`, com associação vigente.
 
 ### Gerenciar os leitores pelo site
 
@@ -259,10 +183,6 @@ Em homologação, aplique a [migração das operações](backend/migrations/2026
 
 Os arquivos `.env`, os cabeçalhos `.local.h` e as planilhas geradas pelo chatbot ficam fora do Git. Use valores separados para credenciais de teste e de produção. Se houver exposição, coordene a troca da senha Wi-Fi no roteador e a troca da chave RFID com a atualização dos leitores. Remover um valor do arquivo atual não o revoga.
 
-### Script SQL — Migração `tipo_operacao`
-
-Se já possui leitores cadastrados no banco, execute o arquivo `db/04_rfid_tipo_operacao.sql` no SQL Editor do Supabase para adicionar a coluna `tipo_operacao` à tabela `leitor_rfid`.
-
 ---
 
 ## 📁 Estrutura de Pastas
@@ -276,9 +196,11 @@ ValiBread/
 │   │   ├── models/
 │   │   ├── routes/
 │   │   └── services/     # rfidService.js — lógica de negócio RFID
-│   └── .env.example
+│   ├── .env.example
+│   ├── migrations/   # Migrações SQL do Supabase, em ordem de data
+│   └── scripts/      # Provisionamento das credenciais dos leitores
 ├── chatbot/          # Servidor WebSocket (Socket.IO)
-├── db/               # Scripts SQL de migração
+├── esp32/            # Firmware do leitor de mão (Arduino IDE)
 ├── web/              # Frontend React/TypeScript
 └── package.json      # Scripts raiz (npm start, npm run install:all)
 ```
