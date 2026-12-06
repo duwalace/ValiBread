@@ -12,6 +12,8 @@ export interface GrupoValidade {
 export interface AlertaValidade {
   totalCriticos: number;
   grupos: GrupoValidade[];
+  /** Pacotes que já venceram com validade dentro do mês atual. */
+  vencidosMes?: number;
 }
 
 export interface ItensVencidos {

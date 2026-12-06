@@ -38,6 +38,8 @@ export const obterDadosDashboard = async (filtros) => {
   ];
   let totalCriticos = 0;
   let totalVencidos = 0;
+  // Pacotes que já venceram e cuja validade caiu dentro do mês atual.
+  let vencidosMes = 0;
   let marcadosEntrega = 0;
   const inventarioAtivoFEFO = inventario.map(pacote => {
     const lote = pacote.lote;
@@ -45,6 +47,7 @@ export const obterDadosDashboard = async (filtros) => {
     if (pacote.status === 'SEPARADO') marcadosEntrega++;
     if (dias !== null && dias < 0) {
       totalVencidos++;
+      if (lote.data_validade.slice(0, 7) === mes) vencidosMes++;
       gruposVencidos[dias >= -3 ? 0 : dias >= -6 ? 1 : 2].quantidade++;
     } else if (dias !== null && dias <= 7) {
       totalCriticos++;
@@ -99,7 +102,7 @@ export const obterDadosDashboard = async (filtros) => {
 
   return {
     visaoGeral: { totalItens: inventarioAtivoFEFO.length, marcadosEntrega },
-    alertaValidade: { totalCriticos, grupos: gruposValidade },
+    alertaValidade: { totalCriticos, grupos: gruposValidade, vencidosMes },
     itensVencidos: { totalVencidos, grupos: gruposVencidos },
     movimentacaoMes: semanas,
     inventarioAtivoFEFO,

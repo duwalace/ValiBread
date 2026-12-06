@@ -70,8 +70,8 @@ function PainelEstoque() {
           <>
             <StockOverviewCard data={data} />
             <div className="grid gap-5 lg:grid-cols-2">
-              <MovementReportCard semanas={data.movimentacaoMes} filtrado={Object.keys(filtros).length > 0} />
               <ExpiryAlertCard proximos={data.alertaValidade} vencidos={data.itensVencidos} />
+              <MovementReportCard semanas={data.movimentacaoMes} filtrado={Object.keys(filtros).length > 0} />
             </div>
           </>
         )}

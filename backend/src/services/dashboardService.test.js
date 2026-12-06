@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buscarInventarioFEFO, buscarMovimentacoesMesAtual } from '../models/dashboardModel.js';
 import { listarAlertas } from '../models/estoqueModel.js';
 import { obterDadosDashboard } from './dashboardService.js';
@@ -36,5 +36,34 @@ describe('inventário ativo do painel', () => {
         { idPacote: 1, quantidade: 12, dataFabricacao: '30/11/2026' },
         { idPacote: 2, quantidade: null, dataFabricacao: '20/11/2026' },
       ]);
+  });
+});
+
+describe('validade do estoque', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('conta como vencidos no mês só os pacotes que venceram dentro do mês atual', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-06T15:00:00Z'));
+    const pacote = (id, dataValidade) => ({
+      id_pacote: id, status: 'EM_ESTOQUE', quantidade: 1, data_fabricacao: null,
+      lote: { codigo_lote: 'L' + id, data_fabricacao: '2026-11-01', data_validade: dataValidade, produto: { nome: 'Pão' } },
+      rfid_etiqueta: [],
+    });
+    buscarInventarioFEFO.mockResolvedValue([
+      pacote(1, '2026-12-01'),
+      pacote(2, '2026-12-05'),
+      pacote(3, '2026-11-28'),
+      pacote(4, '2026-12-06'),
+      pacote(5, '2026-12-09'),
+    ]);
+    buscarMovimentacoesMesAtual.mockResolvedValue([]);
+    listarAlertas.mockResolvedValue({ registros: [], total: 0 });
+
+    const { alertaValidade, itensVencidos } = await obterDadosDashboard({});
+
+    expect(alertaValidade.vencidosMes).toBe(2);
+    expect(alertaValidade.totalCriticos).toBe(2);
+    expect(itensVencidos.totalVencidos).toBe(3);
   });
 });
