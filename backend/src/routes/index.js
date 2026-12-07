@@ -15,6 +15,7 @@ import exportRoutes from './exportRoutes.js';
 import chatbotRoutes from './chatbotRoutes.js';
 import movimentacaoRoutes from './movimentacaoRoutes.js';
 import auditoriaRoutes from './auditoriaRoutes.js';
+import notificacaoRoutes from './notificacaoRoutes.js';
 
 const router = express.Router();
 
@@ -50,6 +51,9 @@ router.use('/movimentacao', movimentacaoRoutes);
 
 // Auditoria do sistema (consulta exclusiva do Administrador)
 router.use('/auditoria', auditoriaRoutes);
+
+// Notificações do sino do painel (calculadas na hora a partir do banco)
+router.use('/notificacoes', notificacaoRoutes);
 
 // RFID (leitura, etiqueta, leitor, movimentação)
 router.use('/rfid', rfidRoutes);

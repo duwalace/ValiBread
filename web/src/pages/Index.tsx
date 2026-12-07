@@ -26,14 +26,15 @@ function PainelEstoque() {
   const { filtros } = useDashboardContext();
   const { data, isPending, isError, isFetching, refetch } = useDashboard(filtros);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const { alertas, showPopup, closePopup } = useExpiryAlerts();
+  // Contador do sino e popup usam os alertas calculados na hora (mesma regra dos cards).
+  const { alertas, resumo, total: totalAlertas, showPopup, closePopup } = useExpiryAlerts();
   // Começa a acordar o assistente enquanto o painel carrega, para o chat abrir mais rápido.
   useEffect(() => acordarAssistente(), []);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <a href="#painel-estoque" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-card focus:p-3">Ir para o conteúdo</a>
-      <AppNavbar variant="global" totalAlertas={data?.totalAlertasRegistrados} />
+      <AppNavbar variant="global" totalAlertas={totalAlertas} />
 
       <main id="painel-estoque" className="mx-auto max-w-[1500px] space-y-6 px-4 pb-24 pt-8 sm:px-8 sm:pt-10">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
@@ -97,7 +98,7 @@ function PainelEstoque() {
         <span className="sr-only sm:not-sr-only">Assistente</span>
       </Button>
       <ChatbotWindow isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
-      <ExpiryPopup isOpen={showPopup} onClose={closePopup} alertas={alertas} onOpenNotifications={() => navigate("/admin/alertas")} />
+      <ExpiryPopup isOpen={showPopup} onClose={closePopup} alertas={alertas} resumo={resumo} onOpenNotifications={() => navigate("/admin/alertas")} />
     </div>
   );
 }

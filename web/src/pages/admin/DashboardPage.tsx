@@ -24,17 +24,18 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery } from "@tanstack/react-query";
 import { fetchDashboardData, type DashboardData } from "@/lib/adminService";
-import { alertaDeValidade, formatarTipoAlerta } from "@/lib/alertas";
+import { chaveNotificacoes, fetchNotificacoes, tempoRelativo } from "@/lib/notificacoes";
+import { FUSO_BRASIL, lerInstanteUtc } from "@/lib/datas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 const formatarDataHora = (valor?: string) => {
   if (!valor) return "Data não informada";
-  const data = new Date(valor);
+  const data = lerInstanteUtc(valor);
   return Number.isNaN(data.getTime())
     ? "Data não informada"
-    : data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+    : data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: FUSO_BRASIL });
 };
 
 const formatarValidade = (valor?: string) => {
@@ -43,49 +44,11 @@ const formatarValidade = (valor?: string) => {
   return ano && mes && dia ? `${dia}/${mes}/${ano}` : valor;
 };
 
-const calcularDiasValidade = (valor?: string) => {
-  if (!valor) return null;
-  const [ano, mes, dia] = valor.split("-").map(Number);
-  if (!ano || !mes || !dia) return null;
-  const hoje = new Date();
-  const hojeUTC = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-  return Math.round((Date.UTC(ano, mes - 1, dia) - hojeUTC) / 86400000);
-};
-
-const formatarMensagemAlerta = (mensagem?: string) => {
-  const texto = mensagem || "Alerta registrado.";
-  const marcador = "vence em ";
-  const indice = texto.toLowerCase().indexOf(marcador);
-  if (indice < 0) return texto;
-  const trecho = texto.slice(indice + marcador.length);
-  const dias = Number.parseInt(trecho, 10);
-  if (!Number.isFinite(dias) || !trecho.startsWith(String(dias) + " dia(s)")) return texto;
-  const prazo = dias === 0 ? "vence hoje" : dias === 1 ? "vence amanh\u00e3" : "vence em " + dias + " dias";
-  return texto.slice(0, indice) + prazo + texto.slice(indice + marcador.length + (String(dias) + " dia(s)").length);
-};
-
 const estiloUrgencia = (dias: number | null) => {
   if (dias !== null && dias < 0) return { ponto: "bg-red-500", badge: "border-red-500/30 bg-red-500/15 text-red-300 font-medium" };
   if (dias === 0) return { ponto: "bg-orange-500", badge: "border-orange-500/30 bg-orange-500/15 text-orange-300 font-medium" };
   if (dias !== null && dias <= 7) return { ponto: "bg-amber-500", badge: "border-amber-500/30 bg-amber-500/15 text-amber-300 font-medium" };
   return { ponto: "bg-stone-500", badge: "border-stone-500/30 bg-stone-500/10 text-stone-300" };
-};
-
-const tituloAlertaValidade = (dias: number | null, tipo?: string) => {
-  if (!alertaDeValidade(tipo)) return formatarTipoAlerta(tipo);
-  if (dias !== null && dias < 0) return "Validade vencida";
-  if (dias === 0) return "Vencimento hoje";
-  if (dias === null) return formatarTipoAlerta(tipo);
-  return "Vencimento próximo";
-};
-
-const mensagemAtualizada = (alerta: DashboardData["alertasRecentes"][number]) => {
-  if (!alertaDeValidade(alerta.tipo_alerta)) return alerta.mensagem || formatarTipoAlerta(alerta.tipo_alerta);
-  const nome = alerta.lote?.produto?.nome;
-  const lote = alerta.lote?.codigo_lote;
-  const dias = calcularDiasValidade(alerta.lote?.data_validade);
-  const prazo = formatarPrazoValidade(dias).toLowerCase();
-  return [nome, lote ? `lote ${lote}` : null, prazo].filter(Boolean).join(" · ") || prazo;
 };
 
 const formatarPrazoValidade = (dias: number | null) => {
@@ -117,26 +80,14 @@ export function DashboardPage() {
   const alertasValidade = data?.alertaValidade?.totalCriticos ?? 0;
   const itensVencidos = data?.itensVencidos?.totalVencidos ?? 0;
   const movimentacoes = data?.movimentacaoMes ?? [];
-  const alertasAgrupados = Object.values((data?.alertasRecentes ?? []).reduce((grupos, alerta) => {
-    const chave = alerta.lote?.id_lote ? String(alerta.lote.id_lote) : `alerta-${alerta.id_alerta}`;
-    const atual = grupos[chave];
-    if (!atual) grupos[chave] = { ...alerta, quantidadeRegistros: 1 };
-    else {
-      atual.quantidadeRegistros += 1;
-      if (new Date(alerta.data_hora).getTime() > new Date(atual.data_hora).getTime()) {
-        grupos[chave] = { ...alerta, quantidadeRegistros: atual.quantidadeRegistros };
-      }
-    }
-    return grupos;
-  }, {} as Record<string, DashboardData["alertasRecentes"][number] & { quantidadeRegistros: number }>));
-  const alertasRecentes = alertasAgrupados.sort((a, b) => {
-    const diasA = calcularDiasValidade(a.lote?.data_validade);
-    const diasB = calcularDiasValidade(b.lote?.data_validade);
-    const gravidadeA = diasA === null ? 3 : diasA < 0 ? 0 : diasA === 0 ? 1 : 2;
-    const gravidadeB = diasB === null ? 3 : diasB < 0 ? 0 : diasB === 0 ? 1 : 2;
-    if (gravidadeA !== gravidadeB) return gravidadeA - gravidadeB;
-    return new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime();
+  // Mesma busca do sino: alertas calculados na hora, com a regra dos cards acima.
+  const { data: notificacoes } = useQuery({
+    queryKey: chaveNotificacoes(user?.id ?? "anonimo"),
+    queryFn: () => fetchNotificacoes(),
+    refetchInterval: 60_000,
+    enabled: !!user,
   });
+  const alertasRecentes = notificacoes?.notificacoes ?? [];
   const inventarioFEFO = data?.inventarioAtivoFEFO ?? [];
 
   const totalEntradas = movimentacoes.reduce((total, item) => total + (item.entradas ?? 0), 0);
@@ -252,7 +203,7 @@ export function DashboardPage() {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <div className="min-w-0">
               <CardTitle className="text-base">Alertas recentes</CardTitle>
-              <CardDescription>Exibindo até 5 de {data?.totalAlertasRegistrados ?? alertasRecentes.length} registros</CardDescription>
+              <CardDescription>Exibindo até 5 de {notificacoes?.total ?? 0} alertas</CardDescription>
             </div>
             <div className="flex shrink-0 items-center gap-3">
               <Link to="/admin/alertas" className="text-xs font-medium text-primary hover:text-primary/80">Ver todos</Link>
@@ -263,29 +214,25 @@ export function DashboardPage() {
             {alertasRecentes.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
                 <ClipboardList className="mx-auto mb-2 h-7 w-7 text-muted-foreground" />
-                <p className="text-sm font-medium">Nenhum alerta recente</p>
+                <p className="text-sm font-medium">Nenhum alerta no momento</p>
                 <p className="mt-1 text-xs text-muted-foreground">Quando houver novos alertas, eles aparecerão aqui.</p>
               </div>
             ) : (
               <div className="space-y-3">
                 {alertasRecentes.slice(0, 5).map((alerta) => (
-                  <div key={alerta.id_alerta} className="flex gap-3 border-b border-border/70 pb-3 last:border-0 last:pb-0">
-                    <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${estiloUrgencia(calcularDiasValidade(alerta.lote?.data_validade)).ponto}`} />
+                  <Link key={alerta.id} to={alerta.link} className="flex gap-3 border-b border-border/70 pb-3 last:border-0 last:pb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                    <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${alerta.dias !== undefined ? estiloUrgencia(alerta.dias).ponto : "bg-sky-500"}`} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-medium">{tituloAlertaValidade(calcularDiasValidade(alerta.lote?.data_validade), alerta.tipo_alerta)}</p>
-                        <span className="text-xs text-muted-foreground">{formatarDataHora(alerta.data_hora)}</span>
+                        <p className="text-sm font-medium">{alerta.titulo}</p>
+                        {alerta.data && <span className="text-xs text-muted-foreground">{tempoRelativo(alerta.data)}</span>}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{mensagemAtualizada(alerta)}</p>
-                        {alerta.quantidadeRegistros > 1 && <Badge variant="outline" className="border-stone-500/30 bg-stone-500/10 text-stone-300">{alerta.quantidadeRegistros} registros</Badge>}
-                        {alertaDeValidade(alerta.tipo_alerta) && alerta.lote?.data_validade && (() => {
-                          const dias = calcularDiasValidade(alerta.lote.data_validade);
-                          return <Badge variant="outline" className={estiloUrgencia(dias).badge}>{formatarPrazoValidade(dias)}</Badge>;
-                        })()}
+                        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{alerta.descricao}</p>
+                        {alerta.dias !== undefined && <Badge variant="outline" className={estiloUrgencia(alerta.dias).badge}>{formatarPrazoValidade(alerta.dias)}</Badge>}
                       </div>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}

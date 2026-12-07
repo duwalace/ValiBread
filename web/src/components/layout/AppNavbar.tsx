@@ -85,7 +85,7 @@ export function AppNavbar({ variant, menuOpen = false, onMenuToggle, totalAlerta
         )}
 
         {isGlobal ? (
-          <Link to="/admin/alertas" aria-label={totalAlertas ? `Ver alertas (${totalAlertas} registrados)` : "Ver alertas"} title="Ver alertas"
+          <Link to="/admin/alertas" aria-label={totalAlertas ? `Ver alertas (${totalAlertas} no momento)` : "Ver alertas"} title="Ver alertas"
             className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <Bell className="h-5 w-5" aria-hidden="true" />
             {!!totalAlertas && <span aria-hidden="true" className="absolute right-0 top-0 rounded-full bg-primary px-1 text-[11px] font-semibold text-background">{Math.min(totalAlertas, 99)}{totalAlertas > 99 ? "+" : ""}</span>}

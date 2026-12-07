@@ -1,74 +1,43 @@
-import { useState, useEffect } from 'react';
-import api from '@/lib/api';
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { chaveNotificacoes, fetchNotificacoes } from "@/lib/notificacoes";
 
-export interface Alerta {
-  id_alerta: number;
-  tipo_alerta: string;
-  mensagem: string;
-  data_hora: string;
-  id_lote: number;
-}
-
-const diaBrasilia = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" });
-
+/**
+ * Alertas do dashboard global: contador do sino e popup de validade.
+ * Usa a mesma busca do sino do painel (calculada na hora), então os números
+ * batem com os cards "A vencer" e "Vencidos".
+ * O popup aparece uma vez por sessão quando há lote vencido ou a vencer.
+ */
 export function useExpiryAlerts() {
-  const [alertas, setAlertas] = useState<Alerta[]>([]);
+  const { user } = useAuth();
   const [showPopup, setShowPopup] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const { data, isLoading } = useQuery({
+    queryKey: chaveNotificacoes(user?.id ?? "anonimo"),
+    queryFn: () => fetchNotificacoes(),
+    refetchInterval: 60_000,
+    enabled: !!user,
+  });
+
+  const validade = (data?.notificacoes ?? []).filter((item) => item.tipo === "vencido" || item.tipo === "vencendo");
 
   useEffect(() => {
-    const fetchAndCheckAlerts = async () => {
-      try {
-        const token = localStorage.getItem('token');
-        if (!token) {
-          setLoading(false);
-          return;
-        }
+    if (!validade.length) return;
+    try {
+      if (sessionStorage.getItem("expiryPopupShown")) return;
+      sessionStorage.setItem("expiryPopupShown", "true");
+    } catch {
+      // Sem sessionStorage: mostra o popup mesmo assim.
+    }
+    setShowPopup(true);
+  }, [validade.length]);
 
-        const hoje = diaBrasilia.format(new Date());
-        const lastCheckDate = localStorage.getItem('lastExpiryCheckDate');
-
-        // Se ainda não checou hoje, chama o endpoint de check-diario
-        if (lastCheckDate !== hoje) {
-          await api.post('/api/alerta/check-diario');
-          localStorage.setItem('lastExpiryCheckDate', hoje);
-        }
-
-        // Depois de checar (ou se já checou hoje), busca as notificações do tipo VENCIMENTO_PROXIMO
-        const response = await api.get('/api/alerta', {
-          params: { tipo_alerta: 'VENCIMENTO_PROXIMO' }
-        });
-
-        const dataAlertas = response.data || [];
-        
-        // Filtra para pegar apenas os de hoje, caso no banco venham todos
-        const alertasDeHoje = dataAlertas.filter((a: Alerta) => {
-          if (!a.data_hora) return false;
-          const comFuso = /(Z|[+-]\d{2}:?\d{2})$/i.test(a.data_hora);
-          const data = new Date(comFuso ? a.data_hora : a.data_hora + "Z");
-          return Number.isFinite(data.getTime()) && diaBrasilia.format(data) === hoje;
-        });
-        setAlertas(alertasDeHoje);
-
-        // Checa se deve mostrar o popup na sessão atual
-        if (alertasDeHoje.length > 0) {
-          const popupShown = sessionStorage.getItem('expiryPopupShown');
-          if (!popupShown) {
-            setShowPopup(true);
-            sessionStorage.setItem('expiryPopupShown', 'true');
-          }
-        }
-      } catch (error) {
-        console.error('Erro ao buscar alertas de validade:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchAndCheckAlerts();
-  }, []);
-
-  const closePopup = () => setShowPopup(false);
-
-  return { alertas, showPopup, closePopup, loading };
+  return {
+    alertas: validade,
+    resumo: data?.resumo,
+    total: data?.total,
+    showPopup,
+    closePopup: () => setShowPopup(false),
+    loading: isLoading,
+  };
 }
