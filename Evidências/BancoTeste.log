@@ -1,0 +1,57 @@
+ValiBread - Testes do banco de dados (PostgreSQL)
+Data: 06/12/2026 22:52:50 (horário de Brasília)
+Commit: 7733406
+Banco: PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu (local, isolado; não acessa o Supabase real)
+Montagem: esquema base db/db.sql (histórico do Git, 23/04/2026) + complemento (coluna pacote.status, criada direto no Supabase) + 22 migrações de backend/migrations
+Peças do Supabase simuladas: papéis anon/authenticated/service_role, esquemas auth e storage
+Comandos: ./aplicar.sh e psql -f BancoCenarios.sql
+------------------------------------------------------------
+[1] Aplicação do esquema e das migrações
+ok: stubs.sql
+ok: db_base.sql
+ok: complemento.sql
+ok: migrations/20261128_auditoria_sistema.sql
+ok: migrations/20261128_pacote_status_transacional.sql
+ok: migrations/20261128_rfid_delete_preserve_history.sql
+ok: migrations/20261128_rfid_transactions.sql
+ok: migrations/20261129_gestao_usuarios.sql
+ok: migrations/20261129_gestao_usuarios_ultimo_admin.sql
+ok: migrations/20261129_rfid_heartbeat.sql
+ok: migrations/20261130_locais_cadastro_rfid.sql
+ok: migrations/20261130_rfid_cadastros_leitor.sql
+ok: migrations/20261130_rfid_validade_por_produto.sql
+ok: migrations/20261201_auditoria_retorno_estoque.sql
+ok: migrations/20261201_chatbot_exports_privados.sql
+ok: migrations/20261201_rfid_dispositivos_privados.sql
+ok: migrations/20261201_seguranca_data_api.sql
+ok: migrations/20261202_rfid_operacoes_leitor_mao.sql
+ok: migrations/20261202_rfid_sem_dono.sql
+ok: migrations/20261202_rfid_uso_e_exclusoes.sql
+ok: migrations/20261203_leitores_exclusao_logica_auditoria.sql
+ok: migrations/20261204_excluir_leitores.sql
+ok: migrations/20261205_rfid_epc_consistente.sql
+ok: migrations/20261206_rfid_etiqueta_reutilizavel.sql
+ok: migrations/20261207_rfid_data_fabricacao.sql
+
+[2] Cenários C1 a C10
+NOTICE:  C1 OK: leitor sem associação recusado (O leitor não está associado a um funcionário.)
+     preparacao      
+---------------------
+ uso do leitor 1 = 1
+(1 row)
+NOTICE:  C2 OK: pacote cadastrado, validade = fabricação + 14 dias (2026-12-18)
+NOTICE:  C3 OK: status EM_ESTOQUE e 1 registro(s) no histórico de cadastro
+     preparacao      
+---------------------
+ uso do leitor 2 = 2
+(1 row)
+NOTICE:  C4 OK: exclusão bloqueada (Este leitor não tem autorização para exclusões.)
+NOTICE:  C5 OK: status EXPEDIDO, 1 saída com o leitor 1, repetição não duplicou
+NOTICE:  C6 OK: pacote voltou ao estoque e a justificativa foi auditada
+NOTICE:  C7 OK: pacote EXCLUIDO, etiqueta INATIVO e auditoria gravada
+NOTICE:  C8 OK: pacote restaurado (status EM_ESTOQUE)
+NOTICE:  C9 OK: alteração do histórico bloqueada (Os registros de movimentacao_estoque são preservados e não podem ser alterados.)
+NOTICE:  C10 OK: exclusão de movimentação bloqueada (Os registros de movimentacao_estoque são preservados e não podem ser excluídos.)
+NOTICE:  C10 OK: exclusão de auditoria bloqueada (Os registros de auditoria_sistema são preservados e não podem ser excluídos.)
+------------------------------------------------------------
+Resumo: 11 verificações OK, 0 falhas (cenários C1 a C10; o C10 tem duas verificações)

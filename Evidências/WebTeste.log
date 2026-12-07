@@ -1,0 +1,67 @@
+ValiBread - Testes do frontend web (Vitest)
+Data: 06/12/2026 22:49:27 (horário de Brasília)
+Commit: 7733406
+Node: v22.23.5 | npm: 10.9.9 | Sistema: Linux
+Pasta: web
+Comando: npx vitest run --reporter=verbose
+------------------------------------------------------------
+
+ RUN  v3.2.4 /sessions/rcw-01rlje59u9m6tsrvgv9pfluz/ev/src/web
+
+stderr | src/pages/admin/CadastroEtiquetaPage.test.tsx > mostra o leitor associado ao operador e permite devolvê-lo; a associação é feita pela gestão
+⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > mostra o leitor associado ao operador e permite devolvê-lo; a associação é feita pela gestão 742ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > leva a gestão para a página de leitores para associar 88ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > controla a visibilidade do uso de outro funcionário para Operador 135ms
+stderr | src/pages/admin/CadastroEtiquetaPage.test.tsx > recebe uma etiqueta avulsa enquanto o operador está na aba do leitor de mão
+Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: ["rfid-situacao","04A1B2C3"]
+
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > controla a visibilidade do uso de outro funcionário para Gerente 103ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > recebe uma etiqueta avulsa enquanto o operador está na aba do leitor de mão 237ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > confirma a data e preserva o lote/local escolhido no leitor 249ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > produto sem prazo envia a validade e a fabricação informada 343ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > impede a confirmação de um lote/local desativado e mantém o descarte disponível 443ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > permite selecionar um local para um envio legado e mostra o lote de fabricação 307ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > o Operador registra a saída de uma etiqueta lida no menu do leitor 609ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > o Gerente exclui com motivo e só o Administrador vê a restauração 742ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > o Administrador restaura um pacote excluído 623ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > uma etiqueta na fila do leitor não abre o cadastro pelo site 499ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > uma nova etiqueta substitui a anterior, mas não apaga um cadastro em preenchimento 402ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > a gestão escolhe qual leitor acompanhar; o Operador vê só o leitor associado 295ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > uma etiqueta de pacote excluído fica livre para um produto novo 250ms
+ ✓ src/pages/admin/CadastroEtiquetaPage.test.tsx > Meus cadastros recentes mostra a situação atual e esconde a validade fora do estoque 103ms
+ ✓ src/pages/admin/LeitoresRfidPage.test.tsx > separa status administrativo, conexão, credencial e associação de cada leitor 541ms
+ ✓ src/pages/admin/LeitoresRfidPage.test.tsx > associa um leitor livre a um funcionário e setor 368ms
+ ✓ src/pages/admin/LeitoresRfidPage.test.tsx > mostra a chave nova uma única vez, no formato do arquivo local do ESP32 323ms
+ ✓ src/pages/admin/LeitoresRfidPage.test.tsx > o Administrador exclui um leitor e o aviso diz se ele foi apagado ou descartado 287ms
+ ✓ src/pages/admin/LeitoresRfidPage.test.tsx > o Gerente não vê o botão de excluir leitor 130ms
+ ✓ src/pages/admin/LeitoresRfidPage.test.tsx > o Administrador libera e bloqueia a exclusão e muda o status, enviando o valor escolhido 367ms
+ ✓ src/components/dashboard/CustomReportsCard.test.tsx > baixa o PDF pela API configurada com o período e tipo selecionados 284ms
+ ✓ src/components/dashboard/CustomReportsCard.test.tsx > baixa o Excel pela API configurada com o período e tipo selecionados 64ms
+ ✓ src/components/dashboard/CustomReportsCard.test.tsx > descarta uma prévia pendente ao alterar o período 46ms
+ ✓ src/components/dashboard/CustomReportsCard.test.tsx > mostra a quantidade de cada pacote e o total de unidades na prévia 97ms
+ ✓ src/pages/admin/EtiquetasRfidPage.test.tsx > esconde a etiqueta do pacote excluído da lista normal, igual ao estoque 360ms
+ ✓ src/pages/admin/EtiquetasRfidPage.test.tsx > mostra a etiqueta do pacote excluído no filtro próprio, com o status travado 430ms
+ ✓ src/pages/admin/EtiquetasRfidPage.test.tsx > guarda a etiqueta de pacote expedido em um filtro de histórico, sem permitir reativar 272ms
+ ✓ src/pages/admin/LotesPage.test.tsx > volta à primeira página ao filtrar exclusões e exibe quem usou o leitor e seu setor 1149ms
+ ✓ src/components/chat/ChatbotWindow.test.tsx > espera o serviço do assistente acordar e avisa que ele está iniciando 449ms
+ ✓ src/contexts/authStorage.test.ts > getUserFromStorage > não autentica quando não existe token 1ms
+ ✓ src/contexts/authStorage.test.ts > getUserFromStorage > não autentica quando os dados do usuário estão ausentes 0ms
+ ✓ src/contexts/authStorage.test.ts > getUserFromStorage > reconhece a sessão de administrador salva após o login 1ms
+ ✓ src/contexts/authStorage.test.ts > getUserFromStorage > reconhece o perfil Gerente 0ms
+ ✓ src/contexts/authStorage.test.ts > getUserFromStorage > reconhece o perfil Operador sem conceder permissões administrativas 0ms
+ ✓ src/contexts/authStorage.test.ts > getUserFromStorage > rejeita JSON inválido 1ms
+ ✓ src/lib/datas.test.ts > datas no horário de Brasília > lê como UTC o horário sem fuso e mostra em Brasília 19ms
+ ✓ src/lib/datas.test.ts > datas no horário de Brasília > respeita o fuso quando ele já vem informado 1ms
+ ✓ src/lib/datas.test.ts > datas no horário de Brasília > mostra a data de fabricação sem deslocar o dia 0ms
+ ✓ src/test/example.test.ts > example > should pass 1ms
+
+ Test Files  9 passed (9)
+      Tests  42 passed (42)
+   Start at  01:49:28
+   Duration  23.66s (transform 1.12s, setup 824ms, collect 3.82s, tests 11.38s, environment 4.74s, prepare 1.04s)
+
+------------------------------------------------------------
+Código de saída: 0

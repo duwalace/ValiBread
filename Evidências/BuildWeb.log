@@ -1,0 +1,30 @@
+ValiBread - Build de produção do frontend web (Vite)
+Data: 06/12/2026 22:49:52 (horário de Brasília)
+Commit: 7733406
+Node: v22.23.5 | npm: 10.9.9 | Sistema: Linux
+Pasta: web
+Comando: npm run build
+------------------------------------------------------------
+
+> vite_react_shadcn_ts@0.0.0 build
+> vite build
+
+vite v5.4.19 building for production...
+transforming...
+Browserslist: browsers data (caniuse-lite) is 18 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+✓ 2652 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     1.01 kB │ gzip:   0.47 kB
+dist/assets/index-DeFNaOWM.css     83.62 kB │ gzip:  14.71 kB
+dist/assets/index-ChgZdWvh.js   1,164.14 kB │ gzip: 334.13 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 13.29s
+------------------------------------------------------------
+Código de saída: 0

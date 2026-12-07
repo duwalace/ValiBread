@@ -1,0 +1,188 @@
+ValiBread - Testes do backend (Vitest)
+Data: 06/12/2026 22:49:04 (horário de Brasília)
+Commit: 7733406
+Node: v22.23.5 | npm: 10.9.9 | Sistema: Linux
+Pasta: backend
+Comando: npx vitest run --reporter=verbose
+------------------------------------------------------------
+
+ RUN  v4.1.5 /sessions/rcw-01rlje59u9m6tsrvgv9pfluz/ev/src/backend
+
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > só o Administrador pode excluir em '/api/produto/42' 73ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > só o Administrador pode excluir em '/api/lote/42' 20ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > só o Administrador pode excluir em '/api/pacote/42' 16ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > só o Administrador pode excluir em '/api/rfid/etiqueta' 31ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > só o Administrador pode excluir em '/api/alerta/42/visto' 12ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > mantém a correção de status no perfil de gestão e o recebimento RFID no Operador 17ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > reserva administração de contas e supervisão ao Administrador; Operador fora da auditoria 29ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > filtra a auditoria por gerente e responsável, resolve o nome e preserva o cursor 6ms
+ ✓ src/routes/permissoesRoutes.test.js > limites entre Operador, Gerente e Administrador > mantém o pacote intacto se a função transacional ainda não estiver disponível 4ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > somente o Administrador cadastra leitores e gerencia credenciais e exclusões 35ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > gera a credencial uma única vez e guarda só o SHA-256 8ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > a gestão consulta leitores com status administrativo e de conexão separados 4ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > exclusão lógica para gestão com motivo; restauração só do Administrador 24ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > pacotes excluídos só aparecem para a gestão, quando pedidos 14ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > auditoria do gerente esconde Usuários e Segurança e aceita filtros de leitor, setor e recusa 7ms
+ ✓ src/routes/permissoesRoutes.test.js > leitores, exclusão lógica e auditoria do gerente > só o Administrador exclui leitores; o banco decide entre apagar e descartar 15ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > consulta os campos do pacote e usa a primeira entrada, sem confundir lote com local 44ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > retorna 404 para tag sem registro e preserva datas ausentes 11ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > etiqueta reutilizada: mostra o pacote atual, não o excluído 5ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > no modo Leitura, um pacote excluído não aparece como produto 5ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > a etiqueta lida em qualquer modo aparece na Leitura Avulsa de quem está com o leitor 7ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > diz que a etiqueta está na fila do painel em vez de "sem vínculo" 5ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > recusa a consulta de exclusão: sem associação 4ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > recusa a consulta de exclusão: funcionário inativo 8ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > recusa a consulta de exclusão: leitor sem autorização de exclusão 7ms
+stderr | src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > repassa ao LCD o motivo da recusa enviado pelo banco
+[RFID] Falha na operação pelo leitor: XX000
+
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > recusa a consulta de exclusão: operador associado 4ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > libera a confirmação de exclusão com gerente associado e devolve a associação 4ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > não pede confirmação para pacote já excluído ou fora do estoque 10ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > exige credencial, confirmação e associação em /saida 23ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > exige credencial, confirmação e associação em /excluir 18ms
+ ✓ src/routes/dispositivoRoutes.test.js > Leitor RFID com LCD > repassa ao LCD o motivo da recusa enviado pelo banco 10ms
+ ✓ src/routes/dispositivoRoutes.test.js > usa a mesma consulta de alertas visíveis com filtros e contagem 1ms
+ ✓ src/controllers/rfidController.test.js > cadastro RFID pelo operador > usa a sessão e envia todos os dados em uma única chamada ao banco 5ms
+ ✓ src/controllers/rfidController.test.js > cadastro RFID pelo operador > rejeita valores inválidos antes de escrever: {"quantidade":0} 1ms
+ ✓ src/controllers/rfidController.test.js > cadastro RFID pelo operador > rejeita valores inválidos antes de escrever: {"quantidade":1.5} 1ms
+ ✓ src/controllers/rfidController.test.js > cadastro RFID pelo operador > rejeita valores inválidos antes de escrever: {"data_validade":"2027-02-29"} 1ms
+ ✓ src/controllers/rfidController.test.js > cadastro RFID pelo operador > devolve conflito quando a restrição de etiqueta impede o cadastro 1ms
+ ✓ src/controllers/rfidController.test.js > scanRfid — recebimento de leitura do ESP32 > rejeita EPC fora do formato hexadecimal sem consultar o banco 1ms
+ ✓ src/controllers/rfidController.test.js > scanRfid — recebimento de leitura do ESP32 > normaliza o UID, grava a leitura e transmite o evento para a interface 3ms
+ ✓ src/controllers/rfidController.test.js > consulta manual da etiqueta avulsa > identifica um código já cadastrado sem gravar leitura ou emitir um evento 1ms
+ ✓ src/controllers/rfidController.test.js > consulta manual da etiqueta avulsa > mostra o envio do leitor aguardando confirmação no painel 3ms
+ ✓ src/controllers/rfidController.test.js > consulta manual da etiqueta avulsa > etiqueta de pacote excluído pode receber um produto novo 1ms
+ ✓ src/controllers/rfidController.test.js > consulta manual da etiqueta avulsa > envio do leitor para etiqueta reutilizada aparece mesmo com o pacote antigo 1ms
+ ✓ src/controllers/rfidController.test.js > consulta manual da etiqueta avulsa > rejeita códigos fora do formato do leitor 0ms
+ ✓ src/controllers/rfidController.test.js > saída pela Leitura Avulsa > registra a saída em nome de quem está logado, na função transacional do banco 1ms
+ ✓ src/controllers/rfidController.test.js > saída pela Leitura Avulsa > recusa sem gravar: etiqueta de outro pacote 0ms
+ ✓ src/controllers/rfidController.test.js > saída pela Leitura Avulsa > recusa sem gravar: etiqueta inativa 0ms
+ ✓ src/controllers/rfidController.test.js > saída pela Leitura Avulsa > recusa sem gravar: pacote já expedido 1ms
+ ✓ src/controllers/rfidController.test.js > saída pela Leitura Avulsa > recusa sem gravar: pacote excluído 0ms
+ ✓ src/controllers/rfidController.test.js > saída pela Leitura Avulsa > recusa pedido sem etiqueta ou pacote válidos 0ms
+stderr | src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > recebe o lote escolhido e identifica o leitor pela credencial, sem conta vinculada
+[RFID] Não foi possível avisar a Leitura Avulsa.
+
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > recebe o lote escolhido e identifica o leitor pela credencial, sem conta vinculada 53ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > devolve ao LCD o motivo exato da recusa do cadastro: TAG_JA_CADASTRADA 8ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > devolve ao LCD o motivo exato da recusa do cadastro: TAG_EM_ESPERA 4ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > devolve ao LCD o motivo exato da recusa do cadastro: SEM_ASSOCIACAO 7ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > rejeita quantidade zero, lote digitado e ID inválido antes da gravação 17ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > exige sessão Web e confirma com data de fabricação usando o operador autenticado 19ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > recusa credencial de outro leitor, ID divergente no corpo e chave compartilhada antiga 12ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > recusa um leitor indisponível ({"chave_sha256":null}) 4ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > recusa um leitor indisponível ({"leitor_rfid":{"status":"INATIVO"}}) 4ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > compartilha a fila entre sessões autorizadas e reserva ações para envios identificados 15ms
+ ✓ src/routes/cadastrosLeitor.test.js > Cadastros do leitor de mão > lista até 20 lotes ativos por página para o leitor autenticado 11ms
+ ✓ src/routes/usoLeitorRoutes.test.js > somente a gestão associa o leitor a um funcionário, com o responsável da sessão 60ms
+ ✓ src/routes/usoLeitorRoutes.test.js > devolve o motivo do banco quando o gerente associa fora do seu escopo 5ms
+ ✓ src/routes/usoLeitorRoutes.test.js > lista para o gerente apenas operadores e a própria conta 9ms
+ ✓ src/routes/usoLeitorRoutes.test.js > mostra o histórico de associações de um leitor somente para a gestão 10ms
+ ✓ src/routes/usoLeitorRoutes.test.js > mostra o funcionário e o setor para a gestão 8ms
+ ✓ src/routes/usoLeitorRoutes.test.js > encerra somente a retirada indicada usando a sessão autenticada 3ms
+ ✓ src/routes/usoLeitorRoutes.test.js > reserva o histórico para a gestão e filtra as exclusões 8ms
+ ✓ src/routes/exportRoutes.test.js > relatórios de movimentações > bloqueia exportação sem sessão e prévia para perfil Operador 35ms
+ ✓ src/routes/exportRoutes.test.js > relatórios de movimentações > rejeita datas inválidas, período invertido e formato desconhecido 14ms
+ ✓ src/routes/exportRoutes.test.js > relatórios de movimentações > usa as mesmas perdas na prévia e na planilha Excel 106ms
+ ✓ src/routes/exportRoutes.test.js > relatórios de movimentações > inclui movimentações e perdas e gera um PDF válido para o mesmo período 42ms
+ ✓ src/routes/exportRoutes.test.js > relatórios de movimentações > pagina os resultados e limita a prévia a 100 linhas 7ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > registra uma operação autenticada após resposta bem-sucedida, sem gravar o corpo 8ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > não registra rejeições de entrada com status 4xx 1ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > registra falhas 5xx sem o corpo ou identificador vindo da requisição 1ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > registra operações do dispositivo sem associar a um usuário humano 1ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > ignora operações sem usuário quando não são do dispositivo 0ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > registra recusas do leitor com o funcionário associado, sem dados fora da lista permitida 2ms
+ ✓ src/middlewares/auditMiddleware.test.js > registrarAuditoria > sem a opção de recusas, um 403 do leitor não é registrado 0ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > rejeita senha com menos de 8 caracteres 4ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > rejeita função fora dos perfis permitidos 1ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > retorna conflito quando o e-mail já existe 1ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > normaliza os dados, criptografa a senha e não a devolve na resposta 2ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > impede o administrador de desativar a própria conta 1ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > envia ao banco o executor autenticado ao desativar outro usuário 0ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > impede o administrador de excluir a própria conta 0ms
+ ✓ src/controllers/usuarioController.test.js > criar usuário > valida a senha administrativa antes de gerar hash 0ms
+stderr | src/middlewares/roleMiddleware.test.js > autorizarPerfis > retorna 503 quando não consegue consultar as permissões
+[roleMiddleware] Falha ao validar permissões: banco indisponível
+
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > permite Administrador consultando o perfil atual no banco 5ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > bloqueia Operador mesmo que o JWT antigo diga Administrador 1ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > permite Operador no fluxo operacional de recebimento RFID 1ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > bloqueia Operador nas operações administrativas de estoque 1ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > permite Gerente nas operações administrativas de estoque 1ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > nega acesso se o usuário da sessão não existe mais 0ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > bloqueia uma conta inativa mesmo que o JWT ainda seja válido 0ms
+ ✓ src/middlewares/roleMiddleware.test.js > autorizarPerfis > retorna 503 quando não consegue consultar as permissões 2ms
+ ✓ src/models/movimentacaoModel.test.js > histórico de movimentações > marca como UTC o horário gravado sem fuso 23ms
+ ✓ src/models/movimentacaoModel.test.js > histórico de movimentações > filtra o dia de Brasília pelo intervalo UTC correspondente 2ms
+ ✓ src/models/movimentacaoModel.test.js > histórico de movimentações > pede a data de fabricação do pacote e do lote 2ms
+ ✓ src/models/movimentacaoModel.test.js > histórico de movimentações > mostra a exclusão do pacote junto das movimentações, da mais recente para a mais antiga 2ms
+ ✓ src/models/movimentacaoModel.test.js > histórico de movimentações > o filtro "Exclusão" consulta só o histórico RFID 1ms
+ ✓ src/models/movimentacaoModel.test.js > histórico de movimentações > uma falha nas exclusões não esconde as movimentações 1ms
+stdout | src/controllers/pacoteController.test.js
+[dotenv@17.3.1] injecting env (5) from .env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+
+stderr | src/controllers/pacoteController.test.js > pacoteController.atualizarStatus > não expõe detalhes internos em falhas inesperadas
+[pacoteController.atualizarStatus] detalhe interno do banco
+
+ ✓ src/controllers/pacoteController.test.js > pacoteController.atualizarStatus > encaminha usuário autenticado para a atualização transacional 4ms
+ ✓ src/controllers/pacoteController.test.js > pacoteController.atualizarStatus > rejeita identificador inválido antes de acessar o banco 1ms
+ ✓ src/controllers/pacoteController.test.js > pacoteController.atualizarStatus > retorna 404 quando o pacote não existe 1ms
+ ✓ src/controllers/pacoteController.test.js > pacoteController.atualizarStatus > retorna 400 para transição inválida ou repetida 0ms
+ ✓ src/controllers/pacoteController.test.js > pacoteController.atualizarStatus > não expõe detalhes internos em falhas inesperadas 2ms
+ ✓ src/controllers/pacoteController.test.js > pacoteController.deletar > retorna conflito quando o pacote possui histórico preservado 1ms
+ ✓ src/controllers/pacoteController.test.js > pacoteController.deletar > retorna 404 quando o pacote não existe 0ms
+stderr | src/routes/authRoutes.test.js > proteção de contas > rejeita tipos inválidos e esconde detalhes de falhas de infraestrutura
+[Login] Falha ao validar as credenciais.
+
+ ✓ src/routes/authRoutes.test.js > proteção de contas > desabilita cadastro público em produção por padrão 41ms
+ ✓ src/routes/authRoutes.test.js > proteção de contas > permite cadastro de Operador no ambiente explicitamente habilitado 16ms
+ ✓ src/routes/authRoutes.test.js > proteção de contas > limita novas tentativas de login antes da consulta ao banco 15ms
+ ✓ src/routes/authRoutes.test.js > proteção de contas > rejeita tipos inválidos e esconde detalhes de falhas de infraestrutura 9ms
+ ✓ src/routes/authRoutes.test.js > origens web > permite localhost em desenvolvimento e exige origens HTTPS exatas em produção 2ms
+ ✓ src/services/auditoriaService.test.js > supervisão administrativa > agrega eventos de gerentes, falhas recorrentes e leitores ativos sem sinal 6ms
+ ✓ src/services/exportService.test.js > exportação de relatórios > consulta os filtros selecionados e registra o arquivo para o usuário autenticado 51ms
+ ✓ src/services/exportService.test.js > exportação de relatórios > grava arquivos distintos para exportações simultâneas 33ms
+ ✓ src/services/exportService.test.js > exportação de relatórios > retorna o arquivo mesmo se o armazenamento do histórico estiver indisponível 5ms
+ ✓ src/services/exportService.test.js > exportação de relatórios > mostra a quantidade de cada pacote e o total de unidades no Excel 66ms
+ ✓ src/services/dispositivoService.test.js > dispositivoService > delegates registration to one atomic database RPC 6ms
+ ✓ src/services/dispositivoService.test.js > dispositivoService > propagates database errors instead of reporting success 1ms
+ ✓ src/services/dispositivoService.test.js > dispositivoService > registra a saída em uma RPC com o pacote, o leitor e a associação 1ms
+ ✓ src/services/dispositivoService.test.js > dispositivoService > exclui o pacote logicamente em uma RPC que também grava a auditoria 1ms
+ ✓ src/services/dispositivoService.test.js > dispositivoService > aceita apenas códigos de recusa conhecidos vindos do banco 0ms
+ ✓ src/services/dispositivoService.test.js > dispositivoService > maps expected database errors to HTTP statuses 0ms
+stderr | src/middlewares/authMiddleware.test.js > autenticar > retorna 503 se não conseguir validar a conta no banco
+[authMiddleware] Falha ao validar situação da conta.
+
+ ✓ src/middlewares/authMiddleware.test.js > autenticar > rejeita requisição sem token 4ms
+ ✓ src/middlewares/authMiddleware.test.js > autenticar > permite conta ativa e atualiza o perfil a partir do banco 2ms
+ ✓ src/middlewares/authMiddleware.test.js > autenticar > rejeita credencial sem expiração antes de buscar a conta 3ms
+ ✓ src/middlewares/authMiddleware.test.js > autenticar > revoga token ainda válido quando a conta foi desativada 1ms
+ ✓ src/middlewares/authMiddleware.test.js > autenticar > retorna 503 se não conseguir validar a conta no banco 2ms
+ ✓ src/services/dashboardService.test.js > inventário ativo do painel > envia a quantidade e a fabricação de cada pacote 5ms
+ ✓ src/services/dashboardService.test.js > validade do estoque > conta como vencidos no mês só os pacotes que venceram dentro do mês atual 3ms
+ ✓ src/routes/chatbotRoutes.test.js > Documentos privados > restringe o acesso ao dono com perfil autorizado 53ms
+ ✓ src/routes/chatbotRoutes.test.js > Documentos privados > lista apenas metadados da própria conta 13ms
+ ✓ src/routes/chatbotRoutes.test.js > Documentos privados > trata arquivo ausente sem encaminhar detalhes do Storage 5ms
+ ✓ src/routes/localRoutes.test.js > meus cadastros recentes > mostra a situação atual de cada pacote cadastrado 28ms
+ ✓ src/services/authService.test.js > cadastrarUsuario - perfil público > atribui Operador mesmo quando o cliente tenta enviar perfil Administrador 16ms
+ ✓ src/services/authService.test.js > cadastrarUsuario - perfil público > bloqueia o cadastro se o perfil Operador não estiver configurado 13ms
+stdout | src/config/supabaseTenant.test.js
+[dotenv@17.3.1] injecting env (5) from .env -- tip: ⚙️  override existing env vars with { override: true }
+
+ ✓ src/config/supabaseTenant.test.js > Supabase Tenant Isolation (getTenantSupabase) > should create a sandboxed client with the user JWT injected into global headers 3ms
+ ✓ src/services/acessoRfid.test.js > acompanhar um leitor na Leitura Avulsa > o Operador não acompanha leitores de outras pessoas 4ms
+ ✓ src/services/acessoRfid.test.js > acompanhar um leitor na Leitura Avulsa > a gestão troca de leitor sem acumular salas e mantém a própria sala 1ms
+ ✓ src/services/acessoRfid.test.js > acompanhar um leitor na Leitura Avulsa > recusa identificador inválido 0ms
+ ✓ src/services/etiquetaAtual.test.js > etiqueta reutilizada > escolhe a linha do produto que está no estoque 2ms
+ ✓ src/services/etiquetaAtual.test.js > etiqueta reutilizada > sem produto no estoque, mostra o uso mais recente 0ms
+ ✓ src/services/etiquetaAtual.test.js > etiqueta reutilizada > só fica presa com pacote em estoque ou separado 0ms
+ ✓ src/models/dashboardModel.test.js > consulta de relatórios > sinaliza falha da consulta em vez de retornar dados incompletos 4ms
+
+ Test Files  24 passed (24)
+      Tests  146 passed (146)
+   Start at  01:49:07
+   Duration  11.83s (transform 1.32s, setup 0ms, import 5.64s, tests 1.52s, environment 3ms)
+
+------------------------------------------------------------
+Código de saída: 0
