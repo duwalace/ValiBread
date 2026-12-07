@@ -4,7 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { RoleBasedRender } from "@/components/RoleBasedRender";
 import { AppNavbar } from "./AppNavbar";
 import {
-  LayoutDashboard, Package, Warehouse, Users, FileText, Settings, ScanLine, Tags, Activity, ShieldCheck, Radio, X,
+  LayoutDashboard, Bell, Package, Warehouse, Users, FileText, Settings, ScanLine, Tags, Activity, ShieldCheck, Radio, X,
 } from "lucide-react";
 
 export function AdminLayout() {
@@ -25,6 +25,7 @@ export function AdminLayout() {
         <nav aria-label="Navegação principal" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-6">
           <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>
             <Link to="/admin" aria-current={isActive("/admin") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><LayoutDashboard className="h-4 w-4" />Dashboard</Link>
+            <Link to="/admin/alertas" aria-current={isActive("/admin/alertas") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/alertas") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Bell className="h-4 w-4" />Alertas</Link>
           </RoleBasedRender>
           <Link to="/admin/estoque" aria-current={isActive("/admin/estoque") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/estoque") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><Package className="h-4 w-4" />{role === "Operador" ? "Consulta de Estoque" : "Gestão de Estoque"}</Link>
           <Link to="/admin/cadastro-rfid" aria-current={isActive("/admin/cadastro-rfid") ? "page" : undefined} className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isActive("/admin/cadastro-rfid") ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"}`}><ScanLine className="h-4 w-4" />Cadastro RFID</Link>
