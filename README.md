@@ -13,7 +13,7 @@ O sistema rastreia produtos de panificação desde a saída da linha de produç�
 
 ## 🚀 Funcionalidades Principais
 
-- **Rastreabilidade Automatizada (RFID):** Registro de entrada/saída via portais de leitura RFID.
+- **Rastreabilidade Automatizada (RFID): Registro de entrada/saída através de leitores portáteis de RFID.
 - **Controle de Validade (FEFO):** Monitoramento automático de datas, priorizando a expedição de produtos mais próximos ao vencimento.
 - **Dashboard em Tempo Real:** Visualização centralizada de volume, localização e giro dos itens.
 - **Assistente Virtual (Chatbot):** Consultas de estoque, indicadores e alertas em tempo real via WebSocket.
