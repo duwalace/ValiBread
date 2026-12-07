@@ -120,3 +120,37 @@ const operarExclusao = (funcao, verbo) => async (req, res) => {
 
 export const excluirLogico = operarExclusao('pacote_excluir_logico', 'exclusão');
 export const restaurar = operarExclusao('pacote_restaurar_excluido', 'restauração');
+
+const inteiroEntre = (valor, min, max) => Number.isInteger(valor) && valor >= min && valor <= max;
+const diaIso = (valor) => valor == null || valor === '' ||
+  (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor) && !Number.isNaN(Date.parse(`${valor}T00:00:00Z`)));
+
+/**
+ * POST /api/pacote/manual — "Novo lote de produto" da tela de Estoque.
+ * Cria lote e pacote e grava a Entrada e o CADASTRO no histórico na mesma
+ * transação (função estoque_cadastrar_manual), igual ao cadastro pelo leitor.
+ */
+export const criarManual = async (req, res) => {
+  const { id_produto, codigo_lote, quantidade, id_local, data_fabricacao, data_validade } = req.body ?? {};
+  const codigo = typeof codigo_lote === 'string' ? codigo_lote.trim() : '';
+  if (!inteiroEntre(id_produto, 1, 2147483647) || !inteiroEntre(id_local, 1, 2147483647) ||
+      !inteiroEntre(quantidade, 1, 999) || !codigo || codigo.length > 80 ||
+      !diaIso(data_fabricacao) || !diaIso(data_validade)) {
+    return res.status(400).json({ erro: 'Informe produto, código do lote, quantidade (1 a 999) e local.' });
+  }
+  const { data, error } = await supabase.rpc('estoque_cadastrar_manual', {
+    p_usuario: req.usuario.id_usuario,
+    p_produto: id_produto,
+    p_codigo_lote: codigo,
+    p_quantidade: quantidade,
+    p_local: id_local,
+    p_fabricacao: data_fabricacao || null,
+    p_validade: data_validade || null,
+  });
+  if (error) {
+    const status = statusDoErro(error);
+    if (status === 500) console.error('[pacoteController.criarManual]', error.code ?? error.message);
+    return res.status(status).json({ erro: status === 500 ? 'Não foi possível cadastrar o lote.' : error.message });
+  }
+  return res.status(201).json(data);
+};

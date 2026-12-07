@@ -17,8 +17,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   fetchPacotes,
   fetchProdutos,
-  createLote,
-  createPacote,
+  cadastrarLoteManual,
   excluirPacoteLogico,
   updatePacoteStatus,
   fetchMovimentacoes,
@@ -90,7 +89,7 @@ export function InventoryPage() {
   const { role } = useAuth();
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [novoLote, setNovoLote] = useState({ codigo_lote: "", id_produto: "", data_fabricacao: "", data_validade: "" });
+  const [novoLote, setNovoLote] = useState({ codigo_lote: "", id_produto: "", quantidade: "1", id_local: "", data_fabricacao: "", data_validade: "" });
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState("10");
   const [validadeAscendente, setValidadeAscendente] = useState(true);
@@ -146,7 +145,8 @@ export function InventoryPage() {
   const locais = useQuery({
     queryKey: ["locais", "ativos"],
     queryFn: () => fetchLocais(),
-    enabled: podeGerenciar && pacoteParaTransferir !== null,
+    // Usado na troca de local e no cadastro manual de lote.
+    enabled: podeGerenciar && (pacoteParaTransferir !== null || isDialogOpen),
   });
   const destinos = (locais.data ?? []).filter(
     (local) => local.id_local !== pacoteParaTransferir?.local_armazenamento?.id_local,
@@ -235,16 +235,13 @@ export function InventoryPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: async (dados: any) => {
-      const loteCriado = await createLote(dados);
-      // Cria automaticamente um pacote para este lote para que apareça na tabela de estoque
-      await createPacote({ id_lote: loteCriado.id_lote });
-      return loteCriado;
-    },
+    // Lote, pacote, Entrada e histórico são gravados juntos no banco, como no cadastro pelo leitor.
+    mutationFn: cadastrarLoteManual,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pacotes'] });
+      [["pacotes"], ["dashboard"], ["movimentacoes"], ["locais", "historico"]]
+        .forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
       setIsDialogOpen(false);
-      setNovoLote({ codigo_lote: "", id_produto: "", data_fabricacao: "", data_validade: "" });
+      setNovoLote({ codigo_lote: "", id_produto: "", quantidade: "1", id_local: "", data_fabricacao: "", data_validade: "" });
       toast.success("Novo lote criado com sucesso");
     },
     onError: (err: any) => toast.error(err.response?.data?.erro || "Erro ao criar novo lote"),
@@ -290,9 +287,15 @@ export function InventoryPage() {
       toast.error("Por favor, selecione um produto.");
       return;
     }
+    if (!novoLote.id_local) {
+      toast.error("Selecione o local de armazenamento.");
+      return;
+    }
     createMutation.mutate({
       codigo_lote: novoLote.codigo_lote,
       id_produto: Number(novoLote.id_produto),
+      quantidade: Number(novoLote.quantidade),
+      id_local: Number(novoLote.id_local),
       data_fabricacao: novoLote.data_fabricacao ? novoLote.data_fabricacao : undefined,
       data_validade: novoLote.data_validade ? novoLote.data_validade : undefined,
     });
@@ -523,7 +526,7 @@ export function InventoryPage() {
               <DialogContent className="sm:max-w-[425px] bg-card border-border">
                 <DialogHeader>
                   <DialogTitle>Criar lote de produto</DialogTitle>
-                  <DialogDescription>Use este cadastro para o agrupamento por produto e validade.</DialogDescription>
+                  <DialogDescription>O lote entra no estoque e aparece no histórico como Entrada, igual ao cadastro pelo leitor.</DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleCreate} className="space-y-4 pt-4">
                   <div className="space-y-2">
@@ -554,6 +557,42 @@ export function InventoryPage() {
                         ))}
                       </SelectContent>
                     </Select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="quantidade">Quantidade (unidades)</Label>
+                      <Input
+                        id="quantidade"
+                        type="number"
+                        min={1}
+                        max={999}
+                        step={1}
+                        required
+                        value={novoLote.quantidade}
+                        onChange={(e) => setNovoLote({ ...novoLote, quantidade: e.target.value })}
+                        className="bg-input border-border"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="local">Local</Label>
+                      <Select
+                        required
+                        value={novoLote.id_local}
+                        onValueChange={(val) => setNovoLote({ ...novoLote, id_local: val })}
+                        disabled={locais.isPending || locais.isError}
+                      >
+                        <SelectTrigger id="local" className="bg-input border-border">
+                          <SelectValue placeholder={locais.isError ? "Erro ao carregar" : "Selecione"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(locais.data ?? []).filter((local) => local.ativo !== false).map((local) => (
+                            <SelectItem key={local.id_local} value={local.id_local.toString()}>
+                              {local.codigo} — {local.localizacao}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="data_fabricacao">Data de Fabricação (Opcional)</Label>

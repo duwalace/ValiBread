@@ -1,5 +1,5 @@
 import express from 'express';
-import { listar, criar, atualizarStatus, deletar, excluirLogico, restaurar } from '../controllers/pacoteController.js';
+import { listar, criar, criarManual, atualizarStatus, deletar, excluirLogico, restaurar } from '../controllers/pacoteController.js';
 import { autenticar } from '../middlewares/authMiddleware.js';
 import { autorizarPerfis } from '../middlewares/roleMiddleware.js';
 import { registrarAuditoria } from '../middlewares/auditMiddleware.js';
@@ -11,6 +11,8 @@ router.get('/', autenticar, listar);                          // GET   /api/paco
 // Pacotes são criados pelo fluxo de recebimento RFID para Operadores.
 // A gestão opera o estoque. Exclusões definitivas exigem Administrador.
 const gerenciarEstoque = autorizarPerfis('Administrador', 'Gerente');
+// Cadastro manual do Estoque: lote + pacote + Entrada + histórico, numa transação só.
+router.post('/manual', autenticar, gerenciarEstoque, registrarAuditoria({ modulo: 'Estoque', acao: 'Cadastro manual de lote', entidade: 'pacote' }), criarManual); // POST  /api/pacote/manual
 router.post('/', autenticar, gerenciarEstoque, registrarAuditoria({ modulo: 'Estoque', acao: 'Cadastro de pacote', entidade: 'pacote' }), criar);                          // POST  /api/pacote
 // O retorno grava seu próprio evento de auditoria na transação.
 router.patch('/:id/status', autenticar, gerenciarEstoque, registrarAuditoria({

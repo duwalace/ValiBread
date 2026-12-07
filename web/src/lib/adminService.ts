@@ -228,6 +228,19 @@ export const createPacote = async (dados: { id_lote: number }): Promise<Pacote> 
   return response.data;
 };
 
+/** Cadastro manual do Estoque: cria lote e pacote e grava a Entrada e o histórico juntos. */
+export const cadastrarLoteManual = async (dados: {
+  id_produto: number;
+  codigo_lote: string;
+  quantidade: number;
+  id_local: number;
+  data_fabricacao?: string;
+  data_validade?: string;
+}): Promise<{ lote: Lote; pacote: Pacote }> => {
+  const response = await api.post('/api/pacote/manual', dados);
+  return response.data;
+};
+
 export const updatePacoteStatus = async ({ id, status, justificativa }: { id: number; status: PacoteStatus; justificativa?: string }): Promise<Pacote> => {
   const response = await api.patch(`/api/pacote/${id}/status`, { status, justificativa });
   return response.data;
