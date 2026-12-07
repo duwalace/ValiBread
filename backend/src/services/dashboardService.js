@@ -6,6 +6,7 @@ const calendario = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Pau
 const dataBrasilia = (data) => calendario.format(data);
 const DIA_MS = 86_400_000;
 
+// As datas já vêm com fuso; um valor antigo sem fuso está em UTC.
 const dataComFuso = (valor) => valor && !/(Z|[+-]\d{2}:?\d{2})$/i.test(valor) ? valor + 'Z' : valor;
 const formatarData = (data) => data ? data.split('-').reverse().join('/') : '';
 

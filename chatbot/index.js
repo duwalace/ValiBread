@@ -35,8 +35,8 @@ import {
 
 import { gerarExportacao } from './exporter.js';
 
-// movimentacao_estoque.data_hora é gravado em UTC sem fuso. O servidor (Render) roda em UTC,
-// então é preciso marcar o valor como UTC e formatar no horário de Brasília.
+// As datas vêm do banco com fuso (timestamptz). Um valor antigo sem fuso está em UTC.
+// A data é sempre mostrada no horário de Brasília, seja qual for o fuso do servidor.
 const dataHoraBrasilia = (valor) => {
   if (!valor) return '-';
   const texto = String(valor);

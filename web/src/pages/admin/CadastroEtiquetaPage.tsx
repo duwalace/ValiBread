@@ -30,6 +30,7 @@ import {
   type Produto,
   type StatusLeitorRfid,
 } from "@/lib/adminService";
+import { formatarDataHora } from "@/lib/datas";
 import {
   Wifi,
   WifiOff,
@@ -470,7 +471,7 @@ export function CadastroEtiquetaPage() {
                 )}
                 {statusLeitor?.ultimo_sinal_em && (
                   <span className="text-xs text-muted-foreground">
-                    Última comunicação: {new Date(statusLeitor.ultimo_sinal_em).toLocaleString("pt-BR")}
+                    Última comunicação: {formatarDataHora(statusLeitor.ultimo_sinal_em)}
                   </span>
                 )}
               </div>
@@ -591,7 +592,7 @@ export function CadastroEtiquetaPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-                  <span><Clock className="w-3 h-3 inline mr-1" />{new Date(leituraAtual.data_hora).toLocaleString("pt-BR")}</span>
+                  <span><Clock className="w-3 h-3 inline mr-1" />{formatarDataHora(leituraAtual.data_hora)}</span>
                   {leituraAtual.rssi !== null && <span>RSSI: {leituraAtual.rssi} dBm</span>}
                   <span>{leituraAtual.id_leitor === null ? "Código informado manualmente" : `Leitor #${leituraAtual.id_leitor}`}</span>
                   {leituraAtual.origem && <span>{origemLeitura[leituraAtual.origem]}</span>}
@@ -790,8 +791,8 @@ export function CadastroEtiquetaPage() {
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {foraDoEstoque ? `Cadastrado em ${new Date(item.data_hora).toLocaleString("pt-BR")}`
-                        : `Validade ${formatarData(validadeItem)} · ${new Date(item.data_hora).toLocaleString("pt-BR")}`}
+                      {foraDoEstoque ? `Cadastrado em ${formatarDataHora(item.data_hora)}`
+                        : `Validade ${formatarData(validadeItem)} · ${formatarDataHora(item.data_hora)}`}
                     </p>
                   </div>
                 );

@@ -14,6 +14,7 @@ import {
 import {
   excluirPacoteLogico, mensagemRestauracao, registrarSaidaPeloSite, restaurarPacote, type SituacaoEtiqueta,
 } from "@/lib/adminService";
+import { formatarDataHora } from "@/lib/datas";
 
 type Role = "Admin" | "Gerente" | "Operador" | null;
 type Acao = "saida" | "excluir" | "restaurar";
@@ -107,7 +108,7 @@ export function SituacaoEtiquetaPanel({ situacao, carregando, erro, recarregar, 
         <p className="font-medium text-amber-700 dark:text-amber-300">Esta etiqueta tem um envio do leitor aguardando confirmação.</p>
         <p className="text-muted-foreground">
           {envio.produto ?? "Produto"} · {envio.quantidade} un.
-          {envio.id_leitor ? ` · Leitor #${envio.id_leitor}` : ""} · recebido em {new Date(envio.recebido_em).toLocaleString("pt-BR")}
+          {envio.id_leitor ? ` · Leitor #${envio.id_leitor}` : ""} · recebido em {formatarDataHora(envio.recebido_em)}
         </p>
         <Button type="button" size="sm" onClick={onIrParaFila}>Confirmar na fila do leitor</Button>
       </div>

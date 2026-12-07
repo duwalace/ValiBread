@@ -17,6 +17,7 @@ import {
   atualizarStatusEtiquetaRfid, excluirEtiquetaRfid, fetchEtiquetasRfid,
   type EtiquetaRfid,
 } from "@/lib/adminService";
+import { formatarDiaDoInstante } from "@/lib/datas";
 
 const STATUS_LABEL: Record<string, string> = {
   ATIVO: "Ativa",
@@ -209,7 +210,7 @@ export function EtiquetasRfidPage() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{etiqueta.pacote?.id_pacote ? `#${etiqueta.pacote.id_pacote}` : "—"}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                    {etiqueta.data_associacao ? new Date(etiqueta.data_associacao).toLocaleDateString("pt-BR") : "—"}
+                    {etiqueta.data_associacao ? formatarDiaDoInstante(etiqueta.data_associacao) : "—"}
                   </td>
                   <td className="px-4 py-3">
                     <Badge variant="outline" className={STATUS_CLASS[etiqueta.status] ?? ""}>{STATUS_LABEL[etiqueta.status] ?? etiqueta.status}</Badge>

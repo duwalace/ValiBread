@@ -41,7 +41,7 @@ function adicionarDias(data, dias) {
 }
 
 function timestamp(data, segundos = '00') {
-  return `${data}T03:00:${segundos}`; // A coluna do banco guarda UTC sem indicação do fuso.
+  return `${data}T03:00:${segundos}Z`; // Meia-noite de Brasília, em UTC.
 }
 
 function planejarLotes(data, produtos) {
@@ -227,7 +227,9 @@ async function popular({ aplicar }) {
   const idsPacotes = [...pacotesCriados.values()].map(pacote => pacote.id_pacote);
   const consultarMovimentos = () => consultar('Consultar movimentações de demonstração', db
     .from('movimentacao_estoque').select('id_pacote,tipo_movimentacao,data_hora').in('id_pacote', idsPacotes));
-  const chaveMovimento = movimento => [movimento.id_pacote, movimento.tipo_movimentacao, movimento.data_hora].join('|');
+  // O banco devolve "...+00:00" e o seed usa "...Z": compara pelo instante, não pelo texto.
+  const instante = valor => Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(valor) ? valor : `${valor}Z`);
+  const chaveMovimento = movimento => [movimento.id_pacote, movimento.tipo_movimentacao, instante(movimento.data_hora)].join('|');
   const movimentosExistentes = new Set((await consultarMovimentos()).map(chaveMovimento));
   const movimentosNovos = movimentos.filter(movimento => !movimentosExistentes.has(chaveMovimento(movimento)));
   if (movimentosNovos.length) {

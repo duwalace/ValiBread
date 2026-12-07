@@ -26,13 +26,14 @@ const SELECT_MOVIMENTACAO = `
   leitor_rfid ( codigo_equipamento, localizacao )
 `;
 
-// movimentacao_estoque.data_hora é "timestamp without time zone" e guarda o horário em UTC.
-// O Supabase devolve o valor sem fuso, e o navegador o leria como horário local (3 h a mais).
+// movimentacao_estoque.data_hora é timestamptz (migration 20261208_datas_com_fuso) e já vem com fuso.
+// Isto só cobre um valor antigo que venha sem fuso: ele está em UTC, e o navegador
+// o leria como horário local (3 h a mais).
 const comFusoUtc = (valor) =>
   typeof valor === 'string' && valor && !/(Z|[+-]\d{2}:?\d{2})$/i.test(valor) ? `${valor}Z` : valor;
 const normalizarHorario = (mov) => (mov ? { ...mov, data_hora: comFusoUtc(mov.data_hora) } : mov);
 
-// Converte um dia de Brasília no instante UTC equivalente, no mesmo formato da coluna.
+// Converte um dia de Brasília no instante UTC equivalente (ex.: "2026-12-07T03:00:00.000Z").
 const inicioDoDiaEmUtc = (dia) => new Date(`${dia}T00:00:00-03:00`).toISOString();
 const diaValido = (dia) => typeof dia === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dia) &&
   !Number.isNaN(new Date(`${dia}T00:00:00Z`).getTime());
@@ -125,8 +126,7 @@ export const listarMovimentacoes = async (filtros = {}) => {
   if (filtros.tipo) {
     query = query.eq('tipo_movimentacao', filtros.tipo);
   }
-  // A coluna não tem fuso: um "-03:00" no filtro seria ignorado pelo banco.
-  // Por isso o dia de Brasília é convertido para UTC antes da consulta.
+  // O dia de Brasília vai como instante UTC ("Z"), que o banco entende com ou sem fuso na coluna.
   if (diaValido(filtros.data_inicio)) {
     query = query.gte('data_hora', inicioDoDiaEmUtc(filtros.data_inicio));
   }

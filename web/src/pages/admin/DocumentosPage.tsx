@@ -13,6 +13,7 @@ import {
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { baixarDocumento, type ReferenciaDocumento } from "@/lib/documentos";
+import { formatarDataHora } from "@/lib/datas";
 
 interface ChatbotExport extends ReferenciaDocumento {
   data_geracao: string;
@@ -84,7 +85,7 @@ export function DocumentosPage() {
                   <TableCell className="text-sm">
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <Calendar className="w-4 h-4" />
-                      {new Date(item.data_geracao).toLocaleString('pt-BR')}
+                      {formatarDataHora(item.data_geracao)}
                     </div>
                   </TableCell>
                   <TableCell>

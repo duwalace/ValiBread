@@ -13,6 +13,7 @@ import {
   confirmarCadastroLeitor, descartarCadastroLeitor, fetchCadastrosLeitor,
   type CadastroLeitorPendente, type LocalArmazenamento,
 } from "@/lib/adminService";
+import { formatarDataHora } from "@/lib/datas";
 
 export const chaveFilaLeitor = (idUsuario: string) => ["rfid", "cadastros-leitor", idUsuario];
 const normalizar = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
@@ -167,7 +168,7 @@ export function CadastroLeitorPanel({ locais, idUsuario }: { locais: LocalArmaze
                     Leitor #{envio.id_leitor}
                     {envio.id_local != null ? ` · Lote/local ${codigoLoteLocal(envio)}` : envio.lote && ` · Lote de fabricação ${envio.lote}`}
                   </span>
-                  <span className="block break-words text-xs text-muted-foreground">{envio.epc} · {new Date(envio.recebido_em).toLocaleString("pt-BR")}</span>
+                  <span className="block break-words text-xs text-muted-foreground">{envio.epc} · {formatarDataHora(envio.recebido_em)}</span>
                 </button>
               </li>
             ))}

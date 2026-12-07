@@ -17,6 +17,8 @@ const dispositivoService = criarDispositivoService(supabase);
 // Mesma regra do banco (rfid_normalizar_epc): sem espaços, ':' ou '-', em maiúsculas.
 const normalizarEpc = (epc) => String(epc ?? '').replace(/[\s:-]/g, '').toUpperCase();
 const diaBrasilia = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+// O banco devolve as datas com fuso. Um valor antigo sem fuso está em UTC.
+const lerInstante = (valor) => new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(valor) ? valor : `${valor}Z`);
 const lerEpc = (valor) => {
   if (typeof valor !== 'string') return null;
   const epc = normalizarEpc(valor);
@@ -136,7 +138,6 @@ export const consultar = async (req, res) => {
       }
     }
 
-    // O timestamp sem fuso das movimentações é gravado em UTC.
     const primeiraEntrada = pacote.movimentacao_estoque?.[0]?.data_hora;
     return res.status(200).json({
       epc: etiqueta.epc,
@@ -146,7 +147,7 @@ export const consultar = async (req, res) => {
       quantidade: pacote.quantidade,
       setor: pacote.setor ?? pacote.local_armazenamento?.localizacao ?? null,
       lote: pacote.lote_fabricacao?.trim() || pacote.local_armazenamento?.codigo || pacote.lote?.codigo_lote || null,
-      data_entrada: primeiraEntrada ? diaBrasilia.format(new Date(primeiraEntrada + 'Z')) : null,
+      data_entrada: primeiraEntrada ? diaBrasilia.format(lerInstante(primeiraEntrada)) : null,
       data_validade: pacote.lote?.data_validade ?? null,
       situacao: pacote.status,
       ...(uso && operacao !== 'leitura' ? { id_uso: uso.id_uso, operador: uso.operador, setor_uso: uso.setor } : {}),

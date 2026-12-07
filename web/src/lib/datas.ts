@@ -5,8 +5,9 @@
 export const FUSO_BRASIL = "America/Sao_Paulo";
 
 /**
- * Algumas colunas do banco guardam o horário em UTC sem indicar o fuso
- * (ex.: "2026-12-02T22:10:00"). Sem o "Z", o navegador leria como horário local.
+ * O banco devolve as datas com fuso (ex.: "2026-12-02T22:10:00+00:00").
+ * Um valor antigo sem fuso está em UTC: sem o "Z", o navegador o leria
+ * como horário local (3 h a mais).
  */
 export const lerInstanteUtc = (valor: string): Date =>
   new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(valor) ? valor : `${valor}Z`);
@@ -16,6 +17,22 @@ export const formatarDataHora = (valor?: string | null): string => {
   if (!valor) return "—";
   const data = lerInstanteUtc(valor);
   return Number.isNaN(data.getTime()) ? "—" : data.toLocaleString("pt-BR", { timeZone: FUSO_BRASIL });
+};
+
+/** "02/12/26, 19:10" (curto) a partir de um instante vindo da API. */
+export const formatarDataHoraCurta = (valor?: string | null): string => {
+  if (!valor) return "—";
+  const data = lerInstanteUtc(valor);
+  return Number.isNaN(data.getTime())
+    ? "—"
+    : data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: FUSO_BRASIL });
+};
+
+/** "02/12/2026": o dia em Brasília de um instante vindo da API. */
+export const formatarDiaDoInstante = (valor?: string | null): string => {
+  if (!valor) return "—";
+  const data = lerInstanteUtc(valor);
+  return Number.isNaN(data.getTime()) ? "—" : data.toLocaleDateString("pt-BR", { timeZone: FUSO_BRASIL });
 };
 
 /** "02/12/2026" a partir de uma data sem horário ("2026-12-02"). */
