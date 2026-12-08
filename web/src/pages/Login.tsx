@@ -52,13 +52,15 @@ const Login = () => {
         description: `Bem-vindo(a) de volta, ${data.usuario?.nome ?? "usuário"}!`,
       });
       
-      // Administradores e Gerentes acessam o painel de gestão.
-      // Operadores seguem para a área operacional.
+      // Quem entrou pelo dashboard global volta para ele (vale para os três perfis).
+      // Fora isso, Administradores e Gerentes vão para o painel de gestão
+      // e Operadores seguem para a área operacional.
       const idPerfil = Number(data.usuario?.id_perfil);
       const podeAcessarGestao = idPerfil === 1 || idPerfil === 2;
+      const destino = location.state?.voltarAoPainel ? "/" : podeAcessarGestao ? "/admin" : "/admin/cadastro-rfid";
 
       // Recarrega a aplicação para inicializar o AuthContext com a sessão recém-salva.
-      window.location.href = !podeAcessarGestao || location.state?.voltarAoPainel ? "/" : "/admin";
+      window.location.href = destino;
     } catch (error: unknown) {
       const mensagem =
         axios.isAxiosError(error) && error.response?.data?.erro

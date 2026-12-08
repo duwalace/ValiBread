@@ -16,7 +16,8 @@ interface ExpiryPopupProps {
   /** Notificações de validade ("vencido" e "vencendo"), uma por lote. */
   alertas: Notificacao[];
   resumo?: ResumoValidade;
-  onOpenNotifications: () => void;
+  /** Sem esta função, o botão "Ver alertas" não aparece (perfil sem acesso à página de Alertas). */
+  onOpenNotifications?: () => void;
 }
 
 const prazo = (dias?: number) => {
@@ -70,16 +71,18 @@ export function ExpiryPopup({ isOpen, onClose, alertas, resumo, onOpenNotificati
           <Button variant="outline" onClick={onClose} className="hover:bg-secondary">
             Fechar
           </Button>
-          <Button
-            variant="default"
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            onClick={() => {
-              onClose();
-              onOpenNotifications();
-            }}
-          >
-            Ver alertas
-          </Button>
+          {onOpenNotifications && (
+            <Button
+              variant="default"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                onClose();
+                onOpenNotifications();
+              }}
+            >
+              Ver alertas
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

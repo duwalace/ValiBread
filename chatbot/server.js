@@ -34,7 +34,7 @@ const io = new Server(httpServer, {
   maxHttpBufferSize: 16 * 1024,
 });
 
-const perfisPermitidos = ['Administrador', 'Gerente'];
+const perfisPermitidos = ['Administrador', 'Gerente', 'Operador'];
 
 async function autorizar(token) {
   let payload;

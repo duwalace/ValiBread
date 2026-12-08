@@ -5,7 +5,8 @@ import { autorizarPerfis } from '../middlewares/roleMiddleware.js';
 
 const router = Router();
 
-// I-09: Dashboard estava sem autenticação — dados de inventário são sensíveis
-router.get('/', autenticar, autorizarPerfis('Administrador', 'Gerente'), getDashboard);
+// I-09: Dashboard estava sem autenticação — dados de inventário são sensíveis.
+// O dashboard global é só leitura do estoque, então os três perfis podem ver.
+router.get('/', autenticar, autorizarPerfis('Administrador', 'Gerente', 'Operador'), getDashboard);
 
 export default router;

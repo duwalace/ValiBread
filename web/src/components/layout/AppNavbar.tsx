@@ -75,16 +75,22 @@ export function AppNavbar({ variant, menuOpen = false, onMenuToggle, totalAlerta
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
         {isGlobal ? (
-          <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>
-            <Link to="/admin" className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-2.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3" aria-label="Abrir painel administrativo" title="Abrir painel administrativo"><LayoutDashboard className="h-4 w-4" /><span className="hidden sm:inline">Painel administrativo</span><ExternalLink className="hidden h-3.5 w-3.5 opacity-60 sm:block" /></Link>
-          </RoleBasedRender>
+          <>
+            <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>
+              <Link to="/admin" className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-2.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3" aria-label="Abrir painel administrativo" title="Abrir painel administrativo"><LayoutDashboard className="h-4 w-4" /><span className="hidden sm:inline">Painel administrativo</span><ExternalLink className="hidden h-3.5 w-3.5 opacity-60 sm:block" /></Link>
+            </RoleBasedRender>
+            <RoleBasedRender allowedRoles={["Operador"]}>
+              <Link to="/admin/cadastro-rfid" className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-2.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-3" aria-label="Abrir área operacional" title="Abrir área operacional"><LayoutDashboard className="h-4 w-4" /><span className="hidden sm:inline">Área operacional</span><ExternalLink className="hidden h-3.5 w-3.5 opacity-60 sm:block" /></Link>
+            </RoleBasedRender>
+          </>
         ) : (
-          <RoleBasedRender allowedRoles={["Admin", "Gerente"]}>
+          <RoleBasedRender allowedRoles={["Admin", "Gerente", "Operador"]}>
             <Link to="/" className="hidden h-9 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:inline-flex" aria-label="Ver dashboard global" title="Ver dashboard global"><House className="h-4 w-4" /><span>Ver dashboard global</span><ExternalLink className="h-3.5 w-3.5 opacity-60" /></Link>
           </RoleBasedRender>
         )}
 
-        {isGlobal ? (
+        {/* O Operador não tem a página de Alertas: no dashboard global ele usa a lista do sino. */}
+        {isGlobal && role !== "Operador" ? (
           <Link to="/admin/alertas" aria-label={totalAlertas ? `Ver alertas (${totalAlertas} no momento)` : "Ver alertas"} title="Ver alertas"
             className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <Bell className="h-5 w-5" aria-hidden="true" />

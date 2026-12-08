@@ -6,6 +6,7 @@ import { registrarAuditoria } from '../middlewares/auditMiddleware.js';
 
 const router = express.Router();
 
-router.get('/inventario', autenticar, autorizarPerfis('Administrador', 'Gerente'), registrarAuditoria({ modulo: 'Relatórios', acao: 'Exportação de inventário', entidade: 'arquivo' }), exportarInventario);
+// Relatórios do dashboard global: liberados para os três perfis.
+router.get('/inventario', autenticar, autorizarPerfis('Administrador', 'Gerente', 'Operador'), registrarAuditoria({ modulo: 'Relatórios', acao: 'Exportação de inventário', entidade: 'arquivo' }), exportarInventario);
 
 export default router;

@@ -84,13 +84,23 @@ const carregarBinario = (res, callback) => {
 };
 
 describe('relatórios de movimentações', () => {
-  it('bloqueia exportação sem sessão e prévia para perfil Operador', async () => {
+  it('bloqueia sem sessão e perfil desconhecido; o Operador gera prévia e planilha', async () => {
     expect((await request(app).get('/api/export/inventario')).status).toBe(401);
 
-    buscarUsuarioPorId.mockResolvedValue({ id_perfil: 3, ativo: true, perfil: { nome: 'Operador' } });
-    const resposta = await autorizar(request(app).get('/api/relatorio/preview')).query(periodo);
-    expect(resposta.status).toBe(403);
+    buscarUsuarioPorId.mockResolvedValue({ id_perfil: 9, ativo: true, perfil: { nome: 'Visitante' } });
+    expect((await autorizar(request(app).get('/api/relatorio/preview')).query(periodo)).status).toBe(403);
+    expect((await autorizar(request(app).get('/api/export/inventario')).query(periodo)).status).toBe(403);
     expect(supabase.from).not.toHaveBeenCalled();
+
+    buscarUsuarioPorId.mockResolvedValue({ id_perfil: 3, ativo: true, perfil: { nome: 'Operador' } });
+    const filtros = { ...periodo, tipo: 'Perda' };
+    const previa = await autorizar(request(app).get('/api/relatorio/preview')).query(filtros);
+    expect(previa.status).toBe(200);
+    expect(previa.body.total).toBe(1);
+    const excel = await autorizar(request(app).get('/api/export/inventario'))
+      .query({ ...filtros, formato: 'EXCEL' })
+      .buffer().parse(carregarBinario);
+    expect(excel.status).toBe(200);
   });
 
   it('rejeita datas inválidas, período invertido e formato desconhecido', async () => {

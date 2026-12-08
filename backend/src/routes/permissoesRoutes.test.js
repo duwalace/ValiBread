@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const banco = vi.hoisted(() => {
   process.env.JWT_SECRET = 'segredo-permissoes-apenas-testes';
-  return { from: vi.fn(), rpc: vi.fn(), buscarUsuario: vi.fn(), excluir: vi.fn() };
+  return { from: vi.fn(), rpc: vi.fn(), buscarUsuario: vi.fn(), excluir: vi.fn(), dashboard: vi.fn() };
 });
 
 vi.mock('../config/supabase.js', () => ({ default: { from: banco.from, rpc: banco.rpc } }));
@@ -14,6 +14,7 @@ vi.mock('../models/usuarioModel.js', async importar => ({
   buscarUsuarioPorId: banco.buscarUsuario,
 }));
 vi.mock('../middlewares/auditMiddleware.js', () => ({ registrarAuditoria: () => (_req, _res, next) => next() }));
+vi.mock('../services/dashboardService.js', () => ({ obterDadosDashboard: banco.dashboard }));
 
 import apiRoutes from './index.js';
 
@@ -264,6 +265,32 @@ describe('leitores, exclusão lógica e auditoria do gerente', () => {
     expect(consulta.order).toHaveBeenCalledWith('id_auditoria', { ascending: true });
     expect(resposta.body[0]).toMatchObject({ codigo_equipamento: 'ESP32-02', operador_leitor: 'Otto', setor_leitor: 'Expedição' });
     expect((await request(app).get('/api/auditoria').set(auth).query({ resultado: 'talvez' })).status).toBe(400);
+  });
+
+  it('os três perfis veem o dashboard global', async () => {
+    expect((await request(app).get('/api/dashboard')).status).toBe(401);
+    banco.dashboard.mockResolvedValue({ geradoEm: '2026-12-08T16:00:00.000Z' });
+    for (const perfil of ['Operador', 'Gerente', 'Administrador']) {
+      conta(perfil);
+      const resposta = await request(app).get('/api/dashboard').set(auth);
+      expect(resposta.status).toBe(200);
+      expect(resposta.body.geradoEm).toBe('2026-12-08T16:00:00.000Z');
+    }
+    conta('Operador', false);
+    expect((await request(app).get('/api/dashboard').set(auth)).status).toBe(401);
+    conta('Visitante');
+    expect((await request(app).get('/api/dashboard').set(auth)).status).toBe(403);
+  });
+
+  it('o Operador gera relatórios do dashboard, mas não lista Documentos nem o histórico de relatórios', async () => {
+    conta('Visitante');
+    expect((await request(app).get('/api/relatorio/preview').set(auth)).status).toBe(403);
+    expect((await request(app).get('/api/export/inventario').set(auth)).status).toBe(403);
+    conta('Operador');
+    expect((await request(app).get('/api/relatorio/preview').set(auth)).status).not.toBe(403);
+    expect((await request(app).get('/api/export/inventario').set(auth)).status).not.toBe(403);
+    expect((await request(app).get('/api/chatbot/exports').set(auth)).status).toBe(403);
+    expect((await request(app).get('/api/relatorio').set(auth)).status).toBe(403);
   });
 
   it('só o Administrador exclui leitores; o banco decide entre apagar e descartar', async () => {

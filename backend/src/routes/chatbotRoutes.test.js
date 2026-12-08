@@ -8,7 +8,7 @@ const { buscar, download } = vi.hoisted(() => {
   return { buscar: vi.fn(), download: vi.fn() };
 });
 vi.mock('../models/usuarioModel.js', () => ({
-  buscarUsuarioPorId: async id => ({ ativo: true, perfil: { nome: id === 3 ? 'Operador' : 'Gerente' } }),
+  buscarUsuarioPorId: async id => ({ ativo: true, perfil: { nome: { 3: 'Operador', 4: 'Visitante' }[id] ?? 'Gerente' } }),
 }));
 vi.mock('../config/supabase.js', () => ({
   default: { from: () => ({ select: buscar }), storage: { from: () => ({ download }) } },
@@ -43,7 +43,9 @@ beforeEach(() => {
 describe('Documentos privados', () => {
   it('restringe o acesso ao dono com perfil autorizado', async () => {
     expect((await request(app).get(recurso)).status).toBe(401);
-    expect((await request(app).get(recurso).set('Authorization', token(3))).status).toBe(403);
+    expect((await request(app).get(recurso).set('Authorization', token(4))).status).toBe(403);
+    // O Operador baixa o que gerou no assistente, mas nunca o arquivo de outra conta.
+    expect((await request(app).get(recurso).set('Authorization', token(3))).status).toBe(404);
     expect((await request(app).get(recurso).set('Authorization', token(2))).status).toBe(404);
     expect(download).not.toHaveBeenCalled();
     const resposta = await request(app).get(recurso).set('Authorization', token(1));
@@ -57,6 +59,8 @@ describe('Documentos privados', () => {
     const listar = id => request(app).get('/api/chatbot/exports').set('Authorization', token(id));
     expect((await listar(1)).body).toEqual([arquivo]);
     expect((await listar(2)).body).toEqual([]);
+    // A lista da página Documentos continua só para a gestão.
+    expect((await listar(3)).status).toBe(403);
   });
 
   it('trata arquivo ausente sem encaminhar detalhes do Storage', async () => {

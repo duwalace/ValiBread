@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle, Boxes, Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { AppNavbar } from "@/components/layout/AppNavbar";
 import FiltersSection from "@/components/dashboard/FiltersSection";
@@ -23,6 +23,9 @@ const formatarAtualizacao = new Intl.DateTimeFormat("pt-BR", {
 
 function PainelEstoque() {
   const navigate = useNavigate();
+  const { role } = useAuth();
+  // A página de Alertas continua só para Administrador e Gerente.
+  const gestao = role === "Admin" || role === "Gerente";
   const { filtros } = useDashboardContext();
   const { data, isPending, isError, isFetching, refetch } = useDashboard(filtros);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -98,15 +101,15 @@ function PainelEstoque() {
         <span className="sr-only sm:not-sr-only">Assistente</span>
       </Button>
       <ChatbotWindow isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
-      <ExpiryPopup isOpen={showPopup} onClose={closePopup} alertas={alertas} resumo={resumo} onOpenNotifications={() => navigate("/admin/alertas")} />
+      <ExpiryPopup isOpen={showPopup} onClose={closePopup} alertas={alertas} resumo={resumo} onOpenNotifications={gestao ? () => navigate("/admin/alertas") : undefined} />
     </div>
   );
 }
 
 export default function Index() {
   const { user, role } = useAuth();
-  if (role === "Operador") return <Navigate to="/admin/cadastro-rfid" replace />;
-  if (role === "Admin" || role === "Gerente") {
+  // Dashboard global: os três perfis veem o estoque.
+  if (role === "Admin" || role === "Gerente" || role === "Operador") {
     return <DashboardProvider key={user?.id}><PainelEstoque /></DashboardProvider>;
   }
 

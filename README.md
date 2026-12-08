@@ -64,9 +64,9 @@ O comando `npm start` na raiz inicia **simultaneamente**:
 - `[BACKEND]` API Express em `http://localhost:3000`
 - `[CHATBOT]` Servidor WebSocket em `http://localhost:3002`
 
-O assistente usa a `JWT_SECRET` do backend e aceita contas ativas dos perfis Administrador e Gerente. Em HTTP, o navegador se conecta ao hostname da página na porta `3002`. Para trocar a porta, defina `CHATBOT_PORT` no backend e ajuste `VITE_CHATBOT_URL` no frontend. Em HTTPS, encaminhe `/socket.io/` ao serviço do chatbot com suporte a WebSocket ou configure `VITE_CHATBOT_URL` com a origem HTTPS do serviço.
+O assistente usa a `JWT_SECRET` do backend e aceita contas ativas dos três perfis (Administrador, Gerente e Operador). Em HTTP, o navegador se conecta ao hostname da página na porta `3002`. Para trocar a porta, defina `CHATBOT_PORT` no backend e ajuste `VITE_CHATBOT_URL` no frontend. Em HTTPS, encaminhe `/socket.io/` ao serviço do chatbot com suporte a WebSocket ou configure `VITE_CHATBOT_URL` com a origem HTTPS do serviço.
 
-Ao selecionar **Exportar** no chatbot, escolha **PDF** ou **Excel**. Os relatórios do chatbot e do dashboard usam o bucket privado `chatbot_exports` do Supabase Storage. Ao preparar um novo ambiente, crie o bucket como privado e aplique a [migração de acesso ao armazenamento](backend/migrations/20261201_chatbot_exports_privados.sql). O backend entrega um arquivo somente à conta ativa que o gerou e tem acesso a **Documentos Gerados**. Arquivos históricos de outro ambiente exigem recuperar o objeto original no bucket atual com o mesmo nome.
+Ao selecionar **Exportar** no chatbot, escolha **PDF** ou **Excel**. Os relatórios do chatbot e do dashboard usam o bucket privado `chatbot_exports` do Supabase Storage. Ao preparar um novo ambiente, crie o bucket como privado e aplique a [migração de acesso ao armazenamento](backend/migrations/20261201_chatbot_exports_privados.sql). O backend entrega um arquivo somente à conta ativa que o gerou. A lista em **Documentos Gerados** fica com Administrador e Gerente. Arquivos históricos de outro ambiente exigem recuperar o objeto original no bucket atual com o mesmo nome.
 
 ## Hospedagem da apresentação
 
@@ -95,8 +95,9 @@ No domínio da apresentação, confira login, acesso direto a `/admin/cadastro-r
 | Responsabilidade | Operador | Gerente | Administrador |
 | --- | --- | --- | --- |
 | Consultar estoque, cadastrar etiquetas RFID e revisar os próprios cadastros | Sim | Sim | Sim |
+| Ver o dashboard global (estoque, vencimentos e movimentações), gerar os relatórios dele e usar o assistente | Sim | Sim | Sim |
 | Administrar produtos, lotes e locais, transferir pacotes e alterar o status de pacotes e etiquetas | — | Sim | Sim |
-| Consultar painel de gestão, históricos operacionais, relatórios e assistente | — | Sim | Sim |
+| Consultar painel administrativo, alertas, históricos operacionais e documentos gerados | — | Sim | Sim |
 | Excluir pacotes (exclusão lógica, com motivo) e associar leitores a funcionários e setores | — | Sim¹ | Sim |
 | Consultar a auditoria operacional (sem os módulos Usuários e Segurança) | — | Sim | Sim |
 | Excluir produtos, lotes, etiquetas e alertas pelo site e restaurar pacotes excluídos | — | — | Sim |
